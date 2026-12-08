@@ -105,8 +105,11 @@ fun attemptAutoSignIn(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(R.string.default_web_client_id).trim().takeIf { it.isNotEmpty() }
     } catch (_: Exception) {
+        null
+    }
+    if (clientId == null) {
         onUnauthenticated()
         return
     }
@@ -152,9 +155,12 @@ fun onGoogleSignInClicked(
         return
     }
     val clientId = try {
-        context.getString(R.string.default_web_client_id)
+        context.getString(R.string.default_web_client_id).trim().takeIf { it.isNotEmpty() }
     } catch (_: Exception) {
-        onAuthError("Konfigurasi Google Sign-In belum lengkap (default_web_client_id tidak ditemukan).")
+        null
+    }
+    if (clientId == null) {
+        onAuthError("Konfigurasi Google Sign-In belum lengkap. Perbarui app/google-services.json dari Firebase Console (project mizzx-prime).")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()

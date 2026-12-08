@@ -34,6 +34,17 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val googleServicesText =
+      providers.fileContents(layout.projectDirectory.file("google-services.json")).asText.orNull
+    val hasGoogleWebClientId =
+      googleServicesText != null &&
+        Regex(""""client_type"\s*:\s*3""").containsMatchIn(googleServicesText)
+    if (!hasGoogleWebClientId) {
+      val fallbackWebClientId =
+        providers.environmentVariable("GOOGLE_WEB_CLIENT_ID").orNull?.trim().orEmpty()
+      resValue("string", "default_web_client_id", fallbackWebClientId)
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
