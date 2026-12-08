@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.optimizer.GamingDnsPreset
+import com.example.optimizer.TouchBoostConfig
 import com.example.overlay.FpsSourceMode
 import com.example.smartdpi.SmartDpiResolutionEngine
 import com.example.smartdpi.SmartSwitchProfile
@@ -73,7 +75,7 @@ data class WirelessPreferences(
     val autoConnectMdns: Boolean = true,
     val autoRunScriptsOnConnect: Boolean = true,
     val autoActivateShizukuOnConnect: Boolean = false,
-    val executionBackend: ExecutionBackend = ExecutionBackend.SHIZUKU,
+    val executionBackend: ExecutionBackend = ExecutionBackend.AUTO,
     val showInAppFpsOverlay: Boolean = false,
     val fpsSourceMode: FpsSourceMode = FpsSourceMode.AUTO,
     val gameSpaceEnabled: Boolean = false,
@@ -88,7 +90,10 @@ data class WirelessPreferences(
     val pinnedGamePackages: Set<String> = emptySet(),
     val lastHost: String = "127.0.0.1",
     val lastConnectPort: Int = 5555,
-    val smartSwitch: SmartSwitchProfile = SmartSwitchProfile()
+    val smartSwitch: SmartSwitchProfile = SmartSwitchProfile(),
+    val touchBoost: TouchBoostConfig = TouchBoostConfig(),
+    val frozenPackages: Set<String> = emptySet(),
+    val gamingDnsPreset: GamingDnsPreset = GamingDnsPreset.AUTO
 )
 
 class PreferencesManager(private val context: Context) {
@@ -121,13 +126,24 @@ class PreferencesManager(private val context: Context) {
         val SMART_OPEN_SW = intPreferencesKey("smart_switch_open_sw")
         val SMART_CLOSE_SW = intPreferencesKey("smart_switch_close_sw")
         val SMART_SEMI_AUTO = booleanPreferencesKey("smart_switch_semi_auto")
+        val TOUCH_BOOST_POINTER_SPEED = intPreferencesKey("touch_boost_pointer_speed")
+        val TOUCH_BOOST_LONG_PRESS_MS = intPreferencesKey("touch_boost_long_press_ms")
+        val FROZEN_PACKAGES = stringSetPreferencesKey("frozen_packages")
+        val GAMING_DNS_PRESET = stringPreferencesKey("gaming_dns_preset")
         val SYSTEM_PERFORMANCE_SCRIPTS_SEEDED =
             booleanPreferencesKey("system_performance_scripts_seeded_v1")
     }
 
     val preferences: Flow<WirelessPreferences> = context.shellBridgeDataStore.data.map { prefs ->
-        // Older app versions saved ADB/AUTO here. Shell execution now uses the standard Shizuku API.
-        val backend = ExecutionBackend.SHIZUKU
+        val backendName = prefs[Keys.EXECUTION_BACKEND]
+        val backend = runCatching {
+            if (backendName != null) ExecutionBackend.valueOf(backendName) else ExecutionBackend.AUTO
+        }.getOrDefault(ExecutionBackend.AUTO)
+
+        val dnsName = prefs[Keys.GAMING_DNS_PRESET]
+        val dnsPreset = runCatching {
+            if (dnsName != null) GamingDnsPreset.valueOf(dnsName) else GamingDnsPreset.AUTO
+        }.getOrDefault(GamingDnsPreset.AUTO)
 
         val fpsModeName = prefs[Keys.FPS_SOURCE_MODE]
         val fpsMode = runCatching {
@@ -175,7 +191,13 @@ class PreferencesManager(private val context: Context) {
                 closeGameSwDp = prefs[Keys.SMART_CLOSE_SW]
                     ?.coerceIn(SmartDpiResolutionEngine.SW_MIN, SmartDpiResolutionEngine.SW_MAX),
                 isSemiAuto = prefs[Keys.SMART_SEMI_AUTO] ?: false
-            )
+            ),
+            touchBoost = TouchBoostConfig(
+                pointerSpeed = (prefs[Keys.TOUCH_BOOST_POINTER_SPEED] ?: 7).coerceIn(-7, 7),
+                longPressTimeoutMs = (prefs[Keys.TOUCH_BOOST_LONG_PRESS_MS] ?: 200).coerceIn(150, 500)
+            ),
+            frozenPackages = prefs[Keys.FROZEN_PACKAGES] ?: emptySet(),
+            gamingDnsPreset = dnsPreset
         )
     }
 
@@ -292,6 +314,25 @@ class PreferencesManager(private val context: Context) {
         context.shellBridgeDataStore.edit {
             it[Keys.LAST_HOST] = host
             it[Keys.LAST_CONNECT_PORT] = port
+        }
+    }
+
+    suspend fun setTouchBoostConfig(config: TouchBoostConfig) {
+        context.shellBridgeDataStore.edit {
+            it[Keys.TOUCH_BOOST_POINTER_SPEED] = config.pointerSpeed.coerceIn(-7, 7)
+            it[Keys.TOUCH_BOOST_LONG_PRESS_MS] = config.longPressTimeoutMs.coerceIn(150, 500)
+        }
+    }
+
+    suspend fun setFrozenPackages(packages: Set<String>) {
+        context.shellBridgeDataStore.edit {
+            it[Keys.FROZEN_PACKAGES] = packages
+        }
+    }
+
+    suspend fun setGamingDnsPreset(preset: GamingDnsPreset) {
+        context.shellBridgeDataStore.edit {
+            it[Keys.GAMING_DNS_PRESET] = preset.name
         }
     }
 }

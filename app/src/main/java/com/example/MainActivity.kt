@@ -70,15 +70,32 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.cloud.AuthScreen
+import com.example.cloud.CloudSyncRepository
+import com.example.cloud.CloudSyncViewModel
+import com.example.cloud.attemptAutoSignIn
+import com.example.cloud.authStateFlow
+import com.example.cloud.signOutFromGoogle
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -115,7 +132,6 @@ import com.example.ui.screens.BackupManagerSection
 import com.example.ui.screens.BenchmarkSection
 import com.example.optimizer.model.OptimizerModule
 import com.example.optimizer.model.OptimizerPreset
-import com.example.stats.UserStats
 import com.example.ui.screens.ProductsScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
@@ -126,14 +142,12 @@ import com.example.ui.theme.ShellBridgeTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Hitung pengguna anonim (no-op bila Firebase belum dikonfigurasi).
-        lifecycleScope.launch { UserStats.registerIfNeeded(applicationContext) }
         enableEdgeToEdge()
         setContent {
             // Intro hanya tampil sekali saat aplikasi dibuka (tidak diulang saat layar diputar).
             var showIntro by rememberSaveable { mutableStateOf(true) }
             Box(Modifier.fillMaxSize()) {
-                LicenseGate { ShellBridgeApp() }
+                LicenseGate { FirebaseAuthGate() }
                 if (showIntro) {
                     AppOpenSplash(onFinished = { showIntro = false })
                 }
@@ -142,13 +156,92 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@Composable
+private fun FirebaseAuthGate() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val currentUser by Firebase.auth.authStateFlow()
+        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    var isCheckingSession by rememberSaveable { mutableStateOf(currentUser == null) }
+
+    LaunchedEffect(Unit) {
+        if (Firebase.auth.currentUser == null) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = { isCheckingSession = false },
+                onUnauthenticated = { isCheckingSession = false },
+                scope = scope
+            )
+        } else {
+            isCheckingSession = false
+        }
+    }
+
+    val user = currentUser
+    if (user == null || user.uid.isBlank()) {
+        ShellBridgeTheme(darkTheme = true) {
+            AuthScreen(
+                isCheckingSession = isCheckingSession,
+                onAuthSuccess = { isCheckingSession = false }
+            )
+        }
+    } else {
+        val uid = user.uid
+        key(uid) {
+            val shellViewModel: ShellBridgeViewModel = viewModel(key = uid)
+            val cloudSyncViewModel: CloudSyncViewModel = viewModel(
+                key = "cloud_$uid",
+                factory = viewModelFactory {
+                    initializer {
+                        val app = checkNotNull(this[APPLICATION_KEY]) {
+                            "APPLICATION_KEY missing from CreationExtras"
+                        }
+                        val databaseId = app.getString(R.string.firestore_database_id)
+                        val db = FirebaseFirestore.getInstance(databaseId)
+                        CloudSyncViewModel(CloudSyncRepository(db), uid)
+                    }
+                }
+            )
+
+            LaunchedEffect(uid) {
+                val version = runCatching {
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.0"
+                cloudSyncViewModel.ensureUserRegistered(
+                    displayName = user.displayName,
+                    appVersion = version,
+                    sdk = Build.VERSION.SDK_INT
+                )
+            }
+
+            ShellBridgeApp(
+                viewModel = shellViewModel,
+                cloudSyncViewModel = cloudSyncViewModel,
+                currentUser = user,
+                onSignOut = {
+                    signOutFromGoogle(
+                        credentialManager = credentialManager,
+                        scope = scope
+                    )
+                }
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShellBridgeApp(
-    viewModel: ShellBridgeViewModel = viewModel()
+    viewModel: ShellBridgeViewModel = viewModel(),
+    cloudSyncViewModel: CloudSyncViewModel? = null,
+    currentUser: FirebaseUser? = null,
+    onSignOut: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
+    val uiScope = rememberCoroutineScope()
 
     // Android 13+: izin notifikasi harus diminta saat runtime. Tanpa ini notifikasi pairing
     // Wireless ADB dan notifikasi layanan Game Turbo/Overlay tidak muncul.
@@ -186,6 +279,7 @@ fun ShellBridgeApp(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshShizukuStatus()
+                viewModel.refreshOverlayPermission(context)
                 viewModel.refreshGameSpaceState()
                 viewModel.tryAutoReconnectAdb(context)
             }
@@ -302,7 +396,14 @@ fun ShellBridgeApp(
                                         contentDescription = destination.label
                                     )
                                 },
-                                label = { Text(destination.label) },
+                                label = {
+                                    Text(
+                                        text = destination.label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 modifier = Modifier.testTag(destination.testTag)
                             )
                         }
@@ -350,19 +451,23 @@ fun ShellBridgeApp(
                 ) {
                     composable<ConnectRoute> {
                         val isConnecting by viewModel.isConnectingDialog.collectAsStateWithLifecycle()
+                        val keyFingerprint by viewModel.keyFingerprint.collectAsStateWithLifecycle()
                         ConnectScreen(
                             shizukuStatus = shizukuStatus,
                             wirelessConnectionState = connectionState,
                             scriptsCount = scripts.size,
                             isExecuting = isExecuting,
                             isConnecting = isConnecting,
+                            keyFingerprint = keyFingerprint,
                             onRequestShizukuPermission = viewModel::requestShizukuPermission,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,
                             onOpenShizukuApp = viewModel::openShizukuApp,
                             onNavigateToScripts = { navigateTo(ScriptsRoute) },
                             onNavigateToFeature = { navigateTo(FeatureRoute) },
                             onNavigateToWireless = { navController.navigate(WirelessRoute) { launchSingleTop = true } },
-                            onStartAdbConnection = viewModel::startAutoAdbConnection
+                            onStartAdbConnection = viewModel::startAutoAdbConnection,
+                            onDisconnectAdb = viewModel::disconnectAdb,
+                            onSendPairingNotification = { viewModel.sendPairingNotification(context) }
                         )
                     }
 
@@ -388,7 +493,8 @@ fun ShellBridgeApp(
                             onClearActivity = viewModel::clearWirelessActivity,
                             onClearPairingState = viewModel::clearPairingState,
                             isConnecting = isConnecting,
-                            onStartAdbConnection = viewModel::startAutoAdbConnection
+                            onStartAdbConnection = viewModel::startAutoAdbConnection,
+                            onConnect = viewModel::connectToAdb
                         )
                     }
 
@@ -401,6 +507,10 @@ fun ShellBridgeApp(
                             isExecuting = isExecuting,
                             onRunScript = { script, arg ->
                                 viewModel.runScript(script, actionArg = arg)
+                                navigateTo(TerminalRoute)
+                            },
+                            onRunAllAutoRun = {
+                                viewModel.runAllAutoRunScripts()
                                 navigateTo(TerminalRoute)
                             },
                             onToggleAutoRun = viewModel::toggleScriptAutoRun,
@@ -461,6 +571,15 @@ fun ShellBridgeApp(
                         val optimizerBenchmarks by viewModel.optimizerBenchmarks.collectAsStateWithLifecycle()
                         val isBenchmarking by viewModel.isBenchmarking.collectAsStateWithLifecycle()
                         val benchmarkProgressText by viewModel.benchmarkProgressText.collectAsStateWithLifecycle()
+                        val ffInstalledGames by viewModel.ffInstalledGames.collectAsStateWithLifecycle()
+                        val sensiPreset by viewModel.sensiPreset.collectAsStateWithLifecycle()
+                        val sensiTargetPackage by viewModel.sensiTargetPackage.collectAsStateWithLifecycle()
+                        val isSensiExecuting by viewModel.isSensiExecuting.collectAsStateWithLifecycle()
+                        val sensiProgressText by viewModel.sensiProgressText.collectAsStateWithLifecycle()
+                        val latestSensiRecommendation by viewModel.latestSensiRecommendation.collectAsStateWithLifecycle()
+                        LaunchedEffect(Unit) {
+                            viewModel.refreshFreeFireGames(context)
+                        }
                         FeatureScreen(
                             fpsMetrics = fpsMetrics,
                             gameTelemetry = gameTelemetry,
@@ -531,8 +650,91 @@ fun ShellBridgeApp(
                             onRunBenchmark = viewModel::runBenchmarkTest,
                             onExecuteShellCommands = viewModel::executeShellCommands,
                             onRunSingleShellCommand = { cmd -> viewModel.executeSingleCommandString(cmd).second },
-                            onSmartSwitchProfileChange = viewModel::setSmartSwitchProfile
+                            onSmartSwitchProfileChange = viewModel::setSmartSwitchProfile,
+                            onTouchBoostConfigChange = viewModel::setTouchBoostConfig,
+                            onFrozenPackagesChange = viewModel::setFrozenPackages,
+                            onGamingDnsPresetChange = viewModel::setGamingDnsPreset,
+                            onToggleInAppFpsOverlay = viewModel::setInAppFpsOverlay,
+                            ffInstalledGames = ffInstalledGames,
+                            sensiPreset = sensiPreset,
+                            sensiTargetPackage = sensiTargetPackage,
+                            isSensiExecuting = isSensiExecuting,
+                            sensiProgressText = sensiProgressText,
+                            latestSensiRecommendation = latestSensiRecommendation,
+                            onRefreshFreeFireGames = { viewModel.refreshFreeFireGames(context) },
+                            onSelectSensiPreset = viewModel::setSensiPreset,
+                            onSelectSensiTargetPackage = viewModel::setSensiTargetPackage,
+                            onSaveSensiRecommendation = viewModel::saveSensiRecommendation,
+                            onApplyFreeFireSensi = { viewModel.applyFreeFireSensiProfile(context) },
+                            onRestoreFreeFireSensi = viewModel::restoreFreeFireSensiProfile,
+                            onCleanFreeFireCache = viewModel::cleanFreeFireGameCache
                         )
+                    }
+
+                    composable<GameSpaceRoute> {
+                        val fpsMetrics by viewModel.fpsMetrics.collectAsStateWithLifecycle()
+                        val gameTelemetry by viewModel.gameTelemetry.collectAsStateWithLifecycle()
+                        val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+                        GameSpaceScreen(
+                            fpsMetrics = fpsMetrics,
+                            gameTelemetry = gameTelemetry,
+                            installedApps = installedApps,
+                            preferences = preferences,
+                            isBoostingRam = isBoostingRam,
+                            isAdbConnected = connectionState is AdbConnectionState.Connected,
+                            isShizukuReady = shizukuStatus.isReady,
+                            isGameTurboRunning = isGameTurboRunning,
+                            activeTurboGameName = activeTurboGameName,
+                            hasOverlayPermission = hasOverlayPermission,
+                            hasUsageStatsPermission = hasUsageStatsPermission,
+                            onToggleGameSpace = { enable -> viewModel.setGameSpaceEnabled(context, enable) },
+                            onToggleGameTurbo = { enable -> viewModel.setGameTurboMonitorEnabled(context, enable) },
+                            onToggleAutoExpandPanel = viewModel::setGamePanelAutoExpand,
+                            onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings(context) },
+                            onOpenUsageAccessSettings = { viewModel.openUsageAccessSettings(context) },
+                            onShowGamePanelNow = { viewModel.showGameTurboPanelNow(context) },
+                            onSelectGameProfile = viewModel::setGameProfile,
+                            onSaveGameGraphicsProfile = viewModel::setGameGraphicsProfile,
+                            onApplyGamePerformanceProfile = viewModel::applyGamePerformanceProfile,
+                            onToggleGameDnd = viewModel::setGameDndEnabled,
+                            onOpenDndSettings = viewModel::openDndSettings,
+                            onToggleGameKeepScreenOn = viewModel::setGameKeepScreenOn,
+                            onToggleGameAutoFpsOverlay = viewModel::setGameAutoFpsOverlay,
+                            onToggleGameFastAnimations = viewModel::setGameFastAnimations,
+                            onSetMediaVolume = viewModel::setMediaVolume,
+                            onBoostGameRam = viewModel::boostGameRam,
+                            onTogglePinnedGame = viewModel::togglePinnedGame,
+                            onLaunchGame = { game -> viewModel.launchGameInSpace(context, game) },
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<HistoryRoute> {
+                        val logs by viewModel.logs.collectAsStateWithLifecycle()
+                        Scaffold(
+                            topBar = {
+                                TopAppBar(
+                                    title = { Text("Riwayat Eksekusi") },
+                                    navigationIcon = {
+                                        IconButton(onClick = { navController.popBackStack() }) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                contentDescription = "Kembali"
+                                            )
+                                        }
+                                    },
+                                    colors = TopAppBarDefaults.topAppBarColors(
+                                        containerColor = MaterialTheme.colorScheme.surface
+                                    )
+                                )
+                            }
+                        ) { historyPadding ->
+                            HistoryScreen(
+                                logs = logs,
+                                onClearHistory = viewModel::clearHistory,
+                                modifier = Modifier.padding(historyPadding)
+                            )
+                        }
                     }
 
                     composable<ProductsRoute> {
@@ -640,17 +842,74 @@ fun ShellBridgeApp(
 
                     composable<SettingsRoute> {
                         val logs by viewModel.logs.collectAsStateWithLifecycle()
+                        val keyFingerprint by viewModel.keyFingerprint.collectAsStateWithLifecycle()
+                        val globalUserCountState = cloudSyncViewModel?.globalUserCount
+                            ?.collectAsStateWithLifecycle()?.value
+                            ?: com.example.cloud.CloudUiState.Loading
+                        val cloudScriptsState = cloudSyncViewModel?.cloudScripts
+                            ?.collectAsStateWithLifecycle()?.value
+                            ?: com.example.cloud.CloudUiState.Loading
+                        val isCloudSyncing = cloudSyncViewModel?.isSyncing
+                            ?.collectAsStateWithLifecycle()?.value
+                            ?: false
+                        val cloudSyncStatusMessage = cloudSyncViewModel?.statusMessage
+                            ?.collectAsStateWithLifecycle()?.value
+
                         SettingsScreen(
                             preferences = preferences,
                             scriptsCount = scripts.size,
                             logsCount = logs.size,
                             hasOverlayPermission = hasOverlayPermission,
+                            hasUsageStatsPermission = hasUsageStatsPermission,
+                            keyFingerprint = keyFingerprint,
+                            accountDisplayName = currentUser?.displayName,
+                            accountEmail = currentUser?.email,
+                            globalUserCountState = globalUserCountState,
+                            cloudScriptsState = cloudScriptsState,
+                            isCloudSyncing = isCloudSyncing,
+                            cloudSyncStatusMessage = cloudSyncStatusMessage,
+                            onBackupScriptsToCloud = {
+                                cloudSyncViewModel?.backupLocalScripts(scripts) { msg ->
+                                    uiScope.launch { snackbarHostState.showSnackbar(msg) }
+                                }
+                            },
+                            onRestoreScriptsFromCloud = { cloudItems ->
+                                val existingByFile = scripts.associateBy { it.fileName }
+                                var restoredCount = 0
+                                cloudItems.forEach { item ->
+                                    if (item.content.isNotBlank()) {
+                                        val existing = existingByFile[item.fileName]
+                                        viewModel.saveScript(
+                                            existingId = existing?.id ?: 0L,
+                                            name = item.name,
+                                            fileName = item.fileName,
+                                            description = item.description,
+                                            category = item.toScriptCategory(),
+                                            content = item.content,
+                                            autoRunOnConnect = item.autoRunOnConnect
+                                        )
+                                        restoredCount++
+                                    }
+                                }
+                                uiScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        "$restoredCount skrip dipulihkan dari Firebase Cloud."
+                                    )
+                                }
+                            },
+                            onSignOut = onSignOut,
                             onSetDarkTheme = viewModel::setDarkTheme,
                             onSetTerminalFontSize = viewModel::setTerminalFontSizeSp,
+                            onSetExecutionBackend = viewModel::setExecutionBackend,
+                            onSetAutoConnectMdns = viewModel::setAutoConnectMdns,
+                            onSetAutoRunScriptsOnConnect = viewModel::setAutoRunScriptsOnConnect,
+                            onOpenWirelessDebug = { navController.navigate(WirelessRoute) { launchSingleTop = true } },
                             onOpenShizukuApp = viewModel::openShizukuApp,
                             onOpenDeveloperSettings = { viewModel.openDeveloperSettings(context) },
                             onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings(context) },
+                            onOpenUsageAccessSettings = { viewModel.openUsageAccessSettings(context) },
                             onOpenDndSettings = viewModel::openDndSettings,
+                            onResetRsaIdentity = viewModel::resetRsaIdentity,
                             onClearHistory = viewModel::clearHistory,
                             onClearTerminal = {
                                 viewModel.clearTerminal()
@@ -666,7 +925,7 @@ fun ShellBridgeApp(
             val fpsMetrics by viewModel.fpsMetrics.collectAsStateWithLifecycle()
             InAppFpsOverlay(
                 metrics = fpsMetrics,
-                onClose = { viewModel.toggleSystemFpsOverlay(context, false) }
+                onClose = { viewModel.setInAppFpsOverlay(false) }
             )
         }
       }

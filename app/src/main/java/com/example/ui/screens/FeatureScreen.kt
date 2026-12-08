@@ -55,15 +55,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.data.BenchmarkResultEntity
 import com.example.data.GameGraphicsSettings
 import com.example.data.GamePerformanceProfile
 import com.example.data.OptimizerBackupEntity
 import com.example.data.OptimizerLogEntity
 import com.example.data.WirelessPreferences
+import com.example.ffsensi.model.FreeFireApp
+import com.example.ffsensi.model.FreeFirePackages
+import com.example.ffsensi.model.SensiProfilePreset
+import com.example.ffsensi.model.SensitivityRecommendation
 import com.example.gamespace.GameHardwareTelemetry
 import com.example.gamespace.InstalledGameApp
+import com.example.optimizer.GamingDnsPreset
+import com.example.optimizer.TouchBoostConfig
 import com.example.optimizer.engine.GameOptimizerEngine
 import com.example.optimizer.model.OptimizationRunSummary
 import com.example.optimizer.model.OptimizerModule
@@ -71,15 +80,16 @@ import com.example.optimizer.model.OptimizerPreset
 import com.example.optimizer.model.TweakItem
 import com.example.overlay.FpsMetrics
 import com.example.overlay.FpsSourceMode
-import com.example.smartdpi.SmartDpiResolutionEngine
 import com.example.smartdpi.SmartSwitchProfile
-import com.example.optimizer.TouchBoostConfig
-import com.example.ui.components.SmartSwitchDpiSection
-import com.example.ui.components.TouchBoostSection
-import com.example.ui.components.BackgroundAppFreezerSection
 import com.example.tweak.TextureTarget
 import com.example.tweak.TextureTweakManager
+import com.example.ui.components.BackgroundAppFreezerSection
 import com.example.ui.components.FpsMiniSparkline
+import com.example.ui.components.FreeFireSensiSection
+import com.example.ui.components.NetworkDnsStabilizerSection
+import com.example.ui.components.SmartSwitchDpiSection
+import com.example.ui.components.ThermalGuardSection
+import com.example.ui.components.TouchBoostSection
 import com.example.ui.theme.MonoFontFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -141,15 +151,31 @@ fun FeatureScreen(
     onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit = { _, _ -> },
     onRunSingleShellCommand: suspend (String) -> String = { "" },
     onSmartSwitchProfileChange: (SmartSwitchProfile) -> Unit = {},
+    onTouchBoostConfigChange: (TouchBoostConfig) -> Unit = {},
+    onFrozenPackagesChange: (Set<String>) -> Unit = {},
+    onGamingDnsPresetChange: (GamingDnsPreset) -> Unit = {},
+    onToggleInAppFpsOverlay: (Boolean) -> Unit = {},
+    ffInstalledGames: List<FreeFireApp> = emptyList(),
+    sensiPreset: SensiProfilePreset = SensiProfilePreset.SEIMBANG,
+    sensiTargetPackage: String = FreeFirePackages.FREE_FIRE,
+    isSensiExecuting: Boolean = false,
+    sensiProgressText: String? = null,
+    latestSensiRecommendation: SensitivityRecommendation? = null,
+    onRefreshFreeFireGames: () -> Unit = {},
+    onSelectSensiPreset: (SensiProfilePreset) -> Unit = {},
+    onSelectSensiTargetPackage: (String) -> Unit = {},
+    onSaveSensiRecommendation: (SensitivityRecommendation) -> Unit = {},
+    onApplyFreeFireSensi: () -> Unit = {},
+    onRestoreFreeFireSensi: () -> Unit = {},
+    onCleanFreeFireCache: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var showTextureMenu by remember { mutableStateOf(false) }
+    var showTextureMenu by rememberSaveable { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val isBridgeReady = isAdbConnected || isShizukuReady
-    var touchBoostConfig by remember { mutableStateOf(TouchBoostConfig()) }
-    var frozenPackages by remember { mutableStateOf(emptySet<String>()) }
 
     val selectedGame = installedApps.firstOrNull { it.appName == activeTurboGameName }
+        ?: installedApps.firstOrNull { it.isDetectedGame || it.isPinned }
         ?: installedApps.firstOrNull()
         ?: InstalledGameApp(
             packageName = "com.mobile.legends",
@@ -159,6 +185,7 @@ fun FeatureScreen(
         )
 
     if (showTextureMenu) {
+        BackHandler { showTextureMenu = false }
         TextureTweakScreen(
             targetGameName = selectedGame.appName,
             targetPackageName = selectedGame.packageName,
@@ -187,32 +214,47 @@ fun FeatureScreen(
                     SegmentedButton(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
                         icon = {
                             Icon(
                                 imageVector = Icons.Filled.RocketLaunch,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         },
                         modifier = Modifier.testTag("feature_tab_optimizer")
                     ) {
-                        Text("Optimizer", maxLines = 1)
+                        Text("Tools", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     SegmentedButton(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.SportsEsports,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("feature_tab_gamespace")
+                    ) {
+                        Text("Game Space", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    SegmentedButton(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
                         icon = {
                             Icon(
                                 imageVector = Icons.Filled.Speed,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         },
                         modifier = Modifier.testTag("feature_tab_fps")
                     ) {
-                        Text("FPS Overlay", maxLines = 1)
+                        Text("FPS HUD", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -225,19 +267,27 @@ fun FeatureScreen(
             ) {
                 when (selectedTab) {
                     0 -> {
-                        Column(
+                        LazyColumn(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .widthIn(max = 720.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            item(key = "thermal_guard") {
+                                ThermalGuardSection(
+                                    telemetry = gameTelemetry,
+                                    isBoostingRam = isBoostingRam,
+                                    onBoostRam = onBoostGameRam
+                                )
+                            }
+                            item(key = "texture_tweak") {
                                 TextureFeatureMenuCard(
-                                    activeStatus = "Siap Digunakan",
+                                    activeStatus = if (isBridgeReady) "Siap Digunakan" else "Shell Offline",
                                     onClick = { showTextureMenu = true }
                                 )
                             }
-                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            item(key = "smart_switch_dpi") {
                                 SmartSwitchDpiSection(
                                     targetGameName = if (preferences.pinnedGamePackages.isEmpty()) {
                                         "Free Fire & FF MAX"
@@ -251,41 +301,102 @@ fun FeatureScreen(
                                     onResetDefault = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
                                 )
                             }
-                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            item(key = "ff_sensi") {
+                                FreeFireSensiSection(
+                                    isShellConnected = isBridgeReady,
+                                    installedGames = ffInstalledGames,
+                                    selectedPreset = sensiPreset,
+                                    targetPackage = sensiTargetPackage,
+                                    isExecuting = isSensiExecuting,
+                                    progressText = sensiProgressText,
+                                    latestRecommendation = latestSensiRecommendation,
+                                    onRefreshGames = onRefreshFreeFireGames,
+                                    onSelectPreset = onSelectSensiPreset,
+                                    onSelectTargetPackage = onSelectSensiTargetPackage,
+                                    onSaveRecommendation = onSaveSensiRecommendation,
+                                    onApplyProfile = onApplyFreeFireSensi,
+                                    onRestoreProfile = onRestoreFreeFireSensi,
+                                    onCleanCache = onCleanFreeFireCache
+                                )
+                            }
+                            item(key = "touch_boost") {
                                 TouchBoostSection(
                                     isShellConnected = isBridgeReady,
-                                    config = touchBoostConfig,
-                                    onConfigChange = { touchBoostConfig = it },
+                                    config = preferences.touchBoost,
+                                    onConfigChange = onTouchBoostConfigChange,
                                     onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
                                 )
                             }
-                            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            item(key = "dns_stabilizer") {
+                                NetworkDnsStabilizerSection(
+                                    isShellConnected = isBridgeReady,
+                                    selectedPreset = preferences.gamingDnsPreset,
+                                    onPresetChange = onGamingDnsPresetChange,
+                                    onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+                                )
+                            }
+                            item(key = "app_freezer") {
                                 BackgroundAppFreezerSection(
                                     isShellConnected = isBridgeReady,
-                                    frozenPackages = frozenPackages,
-                                    onFrozenPackagesChange = { frozenPackages = it },
+                                    frozenPackages = preferences.frozenPackages,
+                                    installedApps = installedApps,
+                                    onFrozenPackagesChange = onFrozenPackagesChange,
                                     onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
                                 )
                             }
                         }
                     }
+                    1 -> {
+                        GameSpaceContent(
+                            fpsMetrics = fpsMetrics,
+                            telemetry = gameTelemetry,
+                            installedApps = installedApps,
+                            preferences = preferences,
+                            isBoostingRam = isBoostingRam,
+                            isBridgeReady = isBridgeReady,
+                            isGameTurboRunning = isGameTurboRunning,
+                            activeTurboGameName = activeTurboGameName,
+                            hasOverlayPermission = hasOverlayPermission,
+                            hasUsageStatsPermission = hasUsageStatsPermission,
+                            onToggleGameSpace = onToggleGameSpace,
+                            onToggleGameTurbo = onToggleGameTurbo,
+                            onToggleAutoExpandPanel = onToggleAutoExpandPanel,
+                            onOpenOverlaySettings = onOpenOverlaySettings,
+                            onOpenUsageAccessSettings = onOpenUsageAccessSettings,
+                            onShowGamePanelNow = onShowGamePanelNow,
+                            onSelectProfile = onSelectGameProfile,
+                            onSaveGameGraphicsProfile = onSaveGameGraphicsProfile,
+                            onApplyGamePerformanceProfile = onApplyGamePerformanceProfile,
+                            onToggleDnd = onToggleGameDnd,
+                            onOpenDndSettings = onOpenDndSettings,
+                            onToggleKeepScreenOn = onToggleGameKeepScreenOn,
+                            onToggleAutoFpsOverlay = onToggleGameAutoFpsOverlay,
+                            onToggleFastAnimations = onToggleGameFastAnimations,
+                            onSetMediaVolume = onSetMediaVolume,
+                            onBoostRam = onBoostGameRam,
+                            onTogglePinnedGame = onTogglePinnedGame,
+                            onLaunchGame = onLaunchGame,
+                            modifier = Modifier.widthIn(max = 720.dp)
+                        )
+                    }
                     else -> {
-                    FpsOverlayTabContent(
-                        fpsMetrics = fpsMetrics,
-                        preferences = preferences,
-                        systemOverlayRunning = systemOverlayRunning,
-                        hasOverlayPermission = hasOverlayPermission,
-                        isAdbConnected = isAdbConnected,
-                        isShizukuReady = isShizukuReady,
-                        onToggleSystemOverlay = onToggleSystemOverlay,
-                        onSelectSourceMode = onSelectSourceMode,
-                        onOpenOverlaySettings = onOpenOverlaySettings
-                    )
+                        FpsOverlayTabContent(
+                            fpsMetrics = fpsMetrics,
+                            preferences = preferences,
+                            systemOverlayRunning = systemOverlayRunning,
+                            hasOverlayPermission = hasOverlayPermission,
+                            isAdbConnected = isAdbConnected,
+                            isShizukuReady = isShizukuReady,
+                            onToggleInAppOverlay = onToggleInAppFpsOverlay,
+                            onToggleSystemOverlay = onToggleSystemOverlay,
+                            onSelectSourceMode = onSelectSourceMode,
+                            onOpenOverlaySettings = onOpenOverlaySettings
+                        )
+                    }
                 }
             }
         }
     }
-}
 }
 
 @Composable
@@ -296,6 +407,7 @@ private fun FpsOverlayTabContent(
     hasOverlayPermission: Boolean,
     isAdbConnected: Boolean,
     isShizukuReady: Boolean,
+    onToggleInAppOverlay: (Boolean) -> Unit,
     onToggleSystemOverlay: (Boolean) -> Unit,
     onSelectSourceMode: (FpsSourceMode) -> Unit,
     onOpenOverlaySettings: () -> Unit
@@ -319,7 +431,7 @@ private fun FpsOverlayTabContent(
             FpsTelemetryHeroCard(
                 fpsMetrics = fpsMetrics,
                 fpsColor = fpsColor,
-                isActive = systemOverlayRunning,
+                isActive = systemOverlayRunning || preferences.showInAppFpsOverlay,
                 isAdbConnected = isAdbConnected,
                 isShizukuReady = isShizukuReady
             )
@@ -327,10 +439,12 @@ private fun FpsOverlayTabContent(
 
         item {
             FpsOverlaySettingsCard(
+                inAppOverlayEnabled = preferences.showInAppFpsOverlay,
                 systemOverlayRunning = systemOverlayRunning,
                 hasOverlayPermission = hasOverlayPermission,
                 sourceMode = preferences.fpsSourceMode,
                 fpsColor = fpsColor,
+                onToggleInAppOverlay = onToggleInAppOverlay,
                 onToggleSystemOverlay = onToggleSystemOverlay,
                 onSelectSourceMode = onSelectSourceMode,
                 onOpenOverlaySettings = onOpenOverlaySettings
@@ -505,10 +619,12 @@ private fun TelemetryPill(
 
 @Composable
 private fun FpsOverlaySettingsCard(
+    inAppOverlayEnabled: Boolean,
     systemOverlayRunning: Boolean,
     hasOverlayPermission: Boolean,
     sourceMode: FpsSourceMode,
     fpsColor: Color,
+    onToggleInAppOverlay: (Boolean) -> Unit,
     onToggleSystemOverlay: (Boolean) -> Unit,
     onSelectSourceMode: (FpsSourceMode) -> Unit,
     onOpenOverlaySettings: () -> Unit
@@ -553,6 +669,43 @@ private fun FpsOverlaySettingsCard(
                         )
                     }
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PictureInPictureAlt,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "HUD FPS Dalam Aplikasi",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Tampil mengambang di dalam Mizzx PRIME+ tanpa izin khusus",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = inAppOverlayEnabled,
+                    onCheckedChange = onToggleInAppOverlay,
+                    modifier = Modifier.testTag("in_app_fps_switch")
+                )
             }
 
             Row(

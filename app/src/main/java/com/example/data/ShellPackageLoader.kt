@@ -86,16 +86,51 @@ object ShellPackageLoader {
             return ShellLoadResult(fileName, false, emptyList(), errorMessage = "File $fileName kosong.")
         }
 
-        val looksLikeZip = fileName.lowercase().endsWith(".zip") || startsWithZipMagic(rawBytes)
-        return if (looksLikeZip) {
-            parseZipBytes(fileName, rawBytes)
-        } else {
-            ShellLoadResult(
+        val lowerName = fileName.lowercase()
+        val looksLikeZip = lowerName.endsWith(".zip") || startsWithZipMagic(rawBytes)
+        return when {
+            looksLikeZip -> parseZipBytes(fileName, rawBytes)
+            lowerName.endsWith(".sh") -> parseSingleShellScript(fileName, rawBytes)
+            else -> ShellLoadResult(
                 sourceLabel = fileName,
                 isZipArchive = false,
                 candidates = emptyList(),
-                errorMessage = "Hanya mendukung paket .zip untuk Module VVIP dan Plugin AxManager."
+                errorMessage = "Format tidak didukung. Pilih file .sh atau paket .zip (Module VVIP / Plugin AxManager / kumpulan skrip)."
             )
+        }
+    }
+
+    private fun parseSingleShellScript(fileName: String, rawBytes: ByteArray): ShellLoadResult {
+        val content = rawBytes.toString(Charsets.UTF_8)
+        if (content.isBlank()) {
+            return ShellLoadResult(fileName, false, emptyList(), errorMessage = "Skrip $fileName kosong.")
+        }
+        val baseName = fileName.substringAfterLast('/')
+        val candidate = LoadedShellCandidate(
+            id = "sh:$baseName:${System.nanoTime()}",
+            name = prettifyScriptName(baseName),
+            fileName = baseName,
+            sourcePath = fileName,
+            content = content,
+            category = inferShellCategory(baseName, content)
+        )
+        return ShellLoadResult(
+            sourceLabel = baseName,
+            isZipArchive = false,
+            candidates = listOf(candidate)
+        )
+    }
+
+    private fun inferShellCategory(fileName: String, content: String): ScriptCategory {
+        val text = "$fileName\n$content".lowercase()
+        return when {
+            text.contains("pm ") || text.contains("package") || text.contains("trim-caches") || text.contains("uninstall") ->
+                ScriptCategory.PACKAGES
+            text.contains("dumpsys") || text.contains("am ") || text.contains("settings ") ||
+                text.contains("deviceidle") || text.contains("setprop") || text.contains("cmd ") ||
+                text.contains("sys.") ->
+                ScriptCategory.SYSTEM
+            else -> ScriptCategory.CUSTOM
         }
     }
 
@@ -166,12 +201,49 @@ object ShellPackageLoader {
         val category = when {
             isAxManagerPlugin -> ScriptCategory.PLUGIN
             isValidModule -> ScriptCategory.VVIP
-            else -> return ShellLoadResult(
-                sourceLabel = archiveName,
-                isZipArchive = true,
-                candidates = emptyList(),
-                errorMessage = "Ditolak: $archiveName bukan Module VVIP atau Plugin dari AxManager."
-            )
+            else -> {
+                // Arsip .zip biasa berisi kumpulan file .sh — ekstrak tiap skrip .sh secara individual
+                val shCandidates = mutableListOf<LoadedShellCandidate>()
+                var nonShSkipped = skipped
+                for ((entryPath, entryBytes) in cleanEntries) {
+                    val base = entryPath.substringAfterLast('/')
+                    if (!base.lowercase().endsWith(".sh")) {
+                        nonShSkipped++
+                        continue
+                    }
+                    val text = entryBytes.toString(Charsets.UTF_8)
+                    if (text.isBlank()) {
+                        nonShSkipped++
+                        continue
+                    }
+                    shCandidates.add(
+                        LoadedShellCandidate(
+                            id = "zipsh:$entryPath:${System.nanoTime()}",
+                            name = prettifyScriptName(base),
+                            fileName = base,
+                            sourcePath = entryPath,
+                            content = text,
+                            category = inferShellCategory(base, text)
+                        )
+                    )
+                }
+                return if (shCandidates.isEmpty()) {
+                    ShellLoadResult(
+                        sourceLabel = archiveName,
+                        isZipArchive = true,
+                        candidates = emptyList(),
+                        skippedCount = nonShSkipped,
+                        errorMessage = "Tidak ditemukan skrip .sh, Module VVIP, atau Plugin AxManager di dalam $archiveName."
+                    )
+                } else {
+                    ShellLoadResult(
+                        sourceLabel = archiveName,
+                        isZipArchive = true,
+                        candidates = shCandidates,
+                        skippedCount = nonShSkipped
+                    )
+                }
+            }
         }
 
         val hasRunnableScript = normalizedEntries.keys.any {

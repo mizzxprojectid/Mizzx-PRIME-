@@ -1,24 +1,30 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import com.example.ui.theme.PrimeCard
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -34,12 +41,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.adb.AdbConnectionState
 import com.example.prime.PrimeIntroActivity
 import com.example.prime.PrimeSwitch
 import com.example.prime.SoundFx
 import com.example.shizuku.ShizukuStatus
+import com.example.ui.theme.PrimeCard
 
 @Composable
 fun ConnectScreen(
@@ -55,6 +64,9 @@ fun ConnectScreen(
     onNavigateToWireless: () -> Unit = {},
     isConnecting: Boolean = false,
     onStartAdbConnection: () -> Unit = {},
+    keyFingerprint: String? = null,
+    onDisconnectAdb: () -> Unit = {},
+    onSendPairingNotification: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val statusText = when {
@@ -92,7 +104,9 @@ fun ConnectScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 720.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -155,7 +169,7 @@ fun ConnectScreen(
                 }
             }
 
-            // 2. Level Koneksi Gabungan (Shizuku + Start via Wireless Debugging baru)
+            // 2. Level Koneksi Gabungan (Shizuku + Wireless Debugging)
             item {
                 PrimeCard(
                     modifier = Modifier
@@ -204,7 +218,7 @@ fun ConnectScreen(
                                 IconButton(
                                     onClick = onRefreshShizuku,
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .minimumInteractiveComponentSize()
                                         .testTag("refresh_shizuku_button")
                                 ) {
                                     Icon(Icons.Filled.Refresh, contentDescription = "Perbarui status")
@@ -242,7 +256,9 @@ fun ConnectScreen(
                                         text = if (shizukuActive) "Aktif (${shizukuStatus.privilegeLabel})" else statusText,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = statusColor
+                                        color = statusColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -257,11 +273,25 @@ fun ConnectScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    val wirelessLabel = when (wirelessConnectionState) {
+                                        is AdbConnectionState.Connected ->
+                                            "Terhubung (${wirelessConnectionState.port})"
+                                        is AdbConnectionState.Connecting -> "Menghubungkan…"
+                                        is AdbConnectionState.Error -> "Gagal terhubung"
+                                        AdbConnectionState.Disconnected -> "Belum terhubung"
+                                    }
                                     Text(
-                                        text = if (wirelessActive) "Terhubung" else "Belum terhubung",
+                                        text = wirelessLabel,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (wirelessActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = when (wirelessConnectionState) {
+                                            is AdbConnectionState.Connected -> MaterialTheme.colorScheme.primary
+                                            is AdbConnectionState.Connecting -> MaterialTheme.colorScheme.tertiary
+                                            is AdbConnectionState.Error -> MaterialTheme.colorScheme.error
+                                            AdbConnectionState.Disconnected -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -278,6 +308,7 @@ fun ConnectScreen(
                                 enabled = !isExecuting,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
                                     .testTag("shizuku_primary_action")
                             ) {
                                 Text(
@@ -294,6 +325,7 @@ fun ConnectScreen(
                             onClick = onOpenShizukuApp,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
                                 .testTag("open_shizuku_button")
                         ) {
                             Text("Buka Shizuku", fontWeight = FontWeight.Bold)
@@ -301,20 +333,142 @@ fun ConnectScreen(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
-                        // Kontrol Start via Wireless Debugging baru (menggantikan tombol Debug Nirkabel lama)
+                        // Kontrol Wireless Debugging
                         WirelessDebuggingControlSection(
-                            isConnecting = isConnecting,
+                            isConnecting = isConnecting || wirelessConnectionState is AdbConnectionState.Connecting,
                             isConnected = wirelessActive,
-                            onStartPairingFlow = {},
+                            onStartPairingFlow = onSendPairingNotification,
                             onStartAdbConnection = onStartAdbConnection
                         )
+
+                        OutlinedButton(
+                            onClick = onNavigateToWireless,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("open_wireless_debug_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.WifiTethering,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Buka Debug Nirkabel & Log mDNS",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (wirelessActive) {
+                            OutlinedButton(
+                                onClick = onDisconnectAdb,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("disconnect_wireless_adb_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.LinkOff,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Putuskan Wireless ADB", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Akses Cepat
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PrimeCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onNavigateToScripts)
+                            .minimumInteractiveComponentSize()
+                            .testTag("quick_access_scripts_card"),
+                        accent = MaterialTheme.colorScheme.primary
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Extension,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = "Module & Skrip",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "$scriptsCount tersimpan",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    PrimeCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onNavigateToFeature)
+                            .minimumInteractiveComponentSize()
+                            .testTag("quick_access_feature_card"),
+                        accent = MaterialTheme.colorScheme.tertiary
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Tune,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = "Fitur Pro",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "FF Sensi, DNS & FPS",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
 
             // 4. Informasi Perangkat
             item {
-                DeviceInformationCard(keyFingerprint = null)
+                DeviceInformationCard(
+                    keyFingerprint = keyFingerprint?.takeIf { it.isNotBlank() }
+                )
             }
         }
     }

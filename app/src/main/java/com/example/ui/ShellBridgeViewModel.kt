@@ -47,6 +47,8 @@ import com.example.gamespace.GameTurboService
 import com.example.gamespace.InstalledGameApp
 import com.example.smartdpi.SmartDpiResolutionEngine
 import com.example.smartdpi.SmartSwitchProfile
+import com.example.optimizer.GamingDnsPreset
+import com.example.optimizer.TouchBoostConfig
 import com.example.optimizer.engine.GameOptimizerEngine
 import com.example.optimizer.model.OptimizationRunSummary
 import com.example.optimizer.model.OptimizerModule
@@ -189,7 +191,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         listOf(
             TerminalLine(
                 id = 1L,
-                text = "Mizzx PRIME siap. Aktifkan layanan Shizuku dan berikan izin untuk menjalankan perintah shell.",
+                text = "Mizzx PRIME+ siap. Aktifkan Shizuku atau Debug Nirkabel untuk menjalankan perintah shell.",
                 kind = TerminalLine.Kind.INFO
             )
         )
@@ -228,7 +230,8 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         _activeWebUiSession.value = null
     }
 
-    val keyFingerprint: String = keyManager.getCertificateFingerprint()
+    private val _keyFingerprint = MutableStateFlow(keyManager.getCertificateFingerprint())
+    val keyFingerprint: StateFlow<String> = _keyFingerprint.asStateFlow()
 
     // === GAME BOOST OPTIMIZER STATES ===
     private val optimizerEngine: GameOptimizerEngine
@@ -428,6 +431,23 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                     logWireless("Menghubungkan otomatis ke $connectKey …")
                     connectToAdb(connectSvc.host, connectSvc.port)
                 }
+            }
+        }
+
+        // Jalankan antrean skrip Auto-Run saat Wireless ADB baru saja terhubung.
+        viewModelScope.launch {
+            var wasConnected = false
+            connectionState.collect { state ->
+                val nowConnected = state is AdbConnectionState.Connected
+                if (nowConnected && !wasConnected && preferences.value.autoRunScriptsOnConnect && !_isExecuting.value) {
+                    val autoScripts = withContext(Dispatchers.IO) { repository.getAutoRunScripts() }
+                    if (autoScripts.isNotEmpty()) {
+                        executionJob = viewModelScope.launch {
+                            runAutoRunQueueInternal(autoScripts, isAuto = true)
+                        }
+                    }
+                }
+                wasConnected = nowConnected
             }
         }
     }
@@ -682,6 +702,18 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setInAppFpsOverlay(enabled: Boolean) {
         viewModelScope.launch { preferencesManager.setShowInAppFpsOverlay(enabled) }
+    }
+
+    fun setTouchBoostConfig(config: TouchBoostConfig) {
+        viewModelScope.launch { preferencesManager.setTouchBoostConfig(config) }
+    }
+
+    fun setFrozenPackages(packages: Set<String>) {
+        viewModelScope.launch { preferencesManager.setFrozenPackages(packages) }
+    }
+
+    fun setGamingDnsPreset(preset: GamingDnsPreset) {
+        viewModelScope.launch { preferencesManager.setGamingDnsPreset(preset) }
     }
 
     fun setFpsSourceMode(mode: FpsSourceMode) {
@@ -1326,7 +1358,13 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun executeShellCommands(commands: List<String>, restartGame: Boolean = false) {
-        if (commands.isEmpty()) return
+        val cleaned = commands.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleaned.isEmpty()) return
+        val isBridgeReady = (connectionState.value is AdbConnectionState.Connected) || shizukuStatus.value.isReady
+        if (!isBridgeReady) {
+            _snackbarEvents.tryEmit("Hubungkan Shizuku atau Debug Nirkabel terlebih dahulu.")
+            return
+        }
         if (_isExecuting.value) {
             _snackbarEvents.tryEmit("Masih ada perintah yang berjalan.")
             return
@@ -1340,11 +1378,9 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             var lastExitCode = 0
 
             try {
-                for (cmd in commands) {
-                    val trimmed = cmd.trim()
-                    if (trimmed.isEmpty()) continue
-                    appendTerminalLine("$ [${backend.label}] $trimmed", TerminalLine.Kind.COMMAND)
-                    streamCommand(trimmed, backend).collect { event ->
+                for (cmd in cleaned) {
+                    appendTerminalLine("$ [${backend.label}] $cmd", TerminalLine.Kind.COMMAND)
+                    streamCommand(cmd, backend).collect { event ->
                         when (event) {
                             is ShellStreamEvent.Stdout -> {
                                 outputCapture.append(event.text)
@@ -1370,8 +1406,32 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 _lastDurationMs.value = durationMs
 
                 appendTerminalLine(
-                    "[Selesai • ${durationMs}ms]",
+                    "[Selesai • exit=$lastExitCode • ${durationMs}ms]",
                     if (lastExitCode == 0) TerminalLine.Kind.INFO else TerminalLine.Kind.STDERR
+                )
+
+                val preview = cleaned.first().take(120) + if (cleaned.size > 1) " (+${cleaned.size - 1})" else ""
+                runCatching {
+                    repository.insertLog(
+                        ExecutionLogEntity(
+                            scriptName = if (restartGame) "Tweak Fitur (${cleaned.size} perintah)" else "Fitur Cepat (${cleaned.size} perintah)",
+                            commandPreview = preview,
+                            targetEndpoint = activeEndpointLabel(backend),
+                            exitCode = lastExitCode,
+                            output = outputCapture.toString().ifBlank { if (lastExitCode == 0) "OK" else "Gagal (exit=$lastExitCode)" },
+                            durationMs = durationMs,
+                            isAutoRun = false
+                        )
+                    )
+                }
+
+                _snackbarEvents.tryEmit(
+                    if (lastExitCode == 0) {
+                        if (restartGame) "Pengaturan diterapkan. Buka ulang game target agar efek aktif."
+                        else "Pengaturan berhasil diterapkan (${durationMs}ms)."
+                    } else {
+                        "Sebagian perintah gagal (exit=$lastExitCode). Cek tab Terminal."
+                    }
                 )
             }
         }
@@ -2136,6 +2196,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch(Dispatchers.IO) {
             adbClient.disconnect()
             keyManager.resetIdentity()
+            _keyFingerprint.value = keyManager.getCertificateFingerprint()
             _snackbarEvents.tryEmit("Identitas kunci RSA-2048 diperbarui. Silakan pasangkan ulang perangkat.")
         }
     }

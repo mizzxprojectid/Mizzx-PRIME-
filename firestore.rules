@@ -2,30 +2,161 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Total pengguna: boleh dibaca siapa saja, hanya boleh naik tepat +1
-    // dan hanya saat dokumen users/{uid} milik pemanggil baru dibuat di batch yang sama.
-    match /stats/global {
-      allow read: if true;
-      // Pengguna pertama membuat dokumen (total = 1), tanpa perlu dibuat manual di console.
-      allow create: if request.auth != null
-        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
-        && request.resource.data.keys().hasOnly(['total'])
-        && request.resource.data.total == 1;
-      allow update: if request.auth != null
-        && !exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
-        && request.resource.data.keys().hasOnly(['total'])
-        && request.resource.data.total == resource.data.total + 1;
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
     }
 
-    // Data per-instalasi: hanya bisa ditulis oleh pemiliknya, tidak bisa dibaca klien.
-    match /users/{uid} {
-      allow read: if false;
-      allow create: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['createdAt', 'lastSeen', 'appVersion', 'sdk']);
-      allow update: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['createdAt', 'lastSeen', 'appVersion', 'sdk'])
-        && request.resource.data.createdAt == resource.data.createdAt;
+    // Shared global helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Entity validation blueprints
+    function isValidGlobalStats(data) {
+      return data.total is int && data.total >= 1;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 100)) &&
+             data.appVersion is string &&
+             data.appVersion.size() >= 1 &&
+             data.appVersion.size() <= 40 &&
+             data.sdk is int &&
+             data.sdk >= 21 &&
+             data.sdk <= 100 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.lastSeen is timestamp &&
+             data.lastSeen <= request.time;
+    }
+
+    function isValidScriptCategory(cat) {
+      return cat in ['PACKAGES', 'SYSTEM', 'CUSTOM', 'VVIP', 'PLUGIN'];
+    }
+
+    function isValidCloudScript(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.userId == request.auth.uid &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 120 &&
+             data.fileName is string &&
+             data.fileName.size() >= 1 &&
+             data.fileName.size() <= 120 &&
+             data.description is string &&
+             data.description.size() <= 500 &&
+             data.category is string &&
+             data.category.size() >= 1 &&
+             data.category.size() <= 20 &&
+             isValidScriptCategory(data.category) &&
+             data.content is string &&
+             data.content.size() >= 1 &&
+             data.content.size() <= 200000 &&
+             data.autoRunOnConnect is bool &&
+             data.runOrder is int &&
+             data.runOrder >= 0 &&
+             data.runOrder <= 10000 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    // Aggregate registered users counter: readable by signed-in users;
+    // atomically created/incremented by +1 only alongside a brand-new /users/{uid} doc.
+    match /stats/global {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidGlobalStats(incoming()) &&
+                       incoming().keys().hasAll(['total']) &&
+                       incoming().keys().hasOnly(['total']) &&
+                       incoming().total == 1 &&
+                       !exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isSignedIn() &&
+                       isValidGlobalStats(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['total']) &&
+                       incoming().total == existing().total + 1 &&
+                       !exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow delete: if false;
+    }
+
+    // Per-user private profile & registration record
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'appVersion', 'sdk', 'createdAt', 'lastSeen']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'appVersion', 'sdk', 'createdAt', 'lastSeen']);
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'appVersion', 'sdk', 'lastSeen']);
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // Per-user cloud-backed shell scripts & modules
+      match /scripts/{scriptId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(scriptId) && isOwner(userId);
+        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(scriptId) &&
+                         isOwner(userId) &&
+                         isValidCloudScript(incoming()) &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'fileName', 'description',
+                           'category', 'content', 'autoRunOnConnect',
+                           'runOrder', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'fileName', 'description',
+                           'category', 'content', 'autoRunOnConnect',
+                           'runOrder', 'createdAt', 'updatedAt'
+                         ]);
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(scriptId) &&
+                         isOwner(userId) &&
+                         isValidCloudScript(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'fileName', 'description', 'category',
+                           'content', 'autoRunOnConnect', 'runOrder', 'updatedAt'
+                         ]);
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(scriptId) && isOwner(userId);
+      }
     }
   }
 }

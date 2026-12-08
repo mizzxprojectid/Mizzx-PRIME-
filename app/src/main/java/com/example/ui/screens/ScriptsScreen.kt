@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.LoadedShellCandidate
@@ -78,6 +80,7 @@ fun ScriptsScreen(
     isConnected: Boolean,
     isExecuting: Boolean,
     onRunScript: (ShellScriptEntity, String?) -> Unit,
+    onRunAllAutoRun: () -> Unit = {},
     onToggleAutoRun: (ShellScriptEntity, Boolean) -> Unit,
     onSaveScript: (Long, String, String, String, ScriptCategory, String, Boolean) -> Unit,
     onDeleteScript: (ShellScriptEntity) -> Unit,
@@ -107,8 +110,17 @@ fun ScriptsScreen(
         }
     }
 
-    val allowedCategories = remember { listOf(ScriptCategory.VVIP, ScriptCategory.PLUGIN) }
+    val allowedCategories = remember {
+        listOf(
+            ScriptCategory.VVIP,
+            ScriptCategory.PLUGIN,
+            ScriptCategory.CUSTOM,
+            ScriptCategory.SYSTEM,
+            ScriptCategory.PACKAGES
+        )
+    }
     val installed = remember(scripts) { scripts.filter { it.category in allowedCategories } }
+    val autoRunCount = remember(installed) { installed.count { it.autoRunOnConnect } }
     val filteredScripts = remember(installed, selectedCategory) {
         if (selectedCategory == null) installed
         else installed.filter { it.category == selectedCategory }
@@ -177,11 +189,11 @@ fun ScriptsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Module & Plugin",
+                                text = "Module & Skrip",
                                 style = MaterialTheme.typography.headlineSmall
                             )
                             Text(
-                                text = "Pasang module VVIP Mizzx dan plugin AxManager (.zip), lalu jalankan.",
+                                text = "Pasang module VVIP, plugin AxManager (.zip), atau skrip shell (.sh).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -192,7 +204,10 @@ fun ScriptsScreen(
                                 openZipPackagesLauncher.launch(
                                     arrayOf(
                                         "application/zip",
-                                        "application/x-zip-compressed"
+                                        "application/x-zip-compressed",
+                                        "text/*",
+                                        "application/x-sh",
+                                        "application/octet-stream"
                                     )
                                 )
                             },
@@ -208,17 +223,62 @@ fun ScriptsScreen(
                 }
 
                 item {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = onImportAxManager,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .testTag("import_axmanager_button")
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Filled.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Ambil plugin dari AxManager")
+                            OutlinedButton(
+                                onClick = {
+                                    editingScript = null
+                                    showEditorSheet = true
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("create_script_button")
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Buat Skrip",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onImportAxManager,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("import_axmanager_button")
+                            ) {
+                                Icon(Icons.Filled.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Impor AxManager",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        if (autoRunCount > 0) {
+                            FilledTonalButton(
+                                onClick = onRunAllAutoRun,
+                                enabled = isConnected && !isExecuting,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("run_all_autorun_button")
+                            ) {
+                                Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Jalankan Auto-Run ($autoRunCount)", fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -283,10 +343,10 @@ fun ScriptsScreen(
                                     modifier = Modifier.size(32.dp)
                                 )
                                 Spacer(Modifier.height(8.dp))
-                                Text("Belum ada module / plugin", style = MaterialTheme.typography.titleSmall)
+                                Text("Belum ada module / skrip", style = MaterialTheme.typography.titleSmall)
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "Tekan Pasang untuk memilih .zip module VVIP, atau ambil plugin langsung dari AxManager.",
+                                    "Tekan Pasang untuk memilih file .zip / .sh, tekan Buat Skrip untuk menulis skrip baru, atau impor dari AxManager.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -684,7 +744,15 @@ private fun ScriptEditorSheet(
 
             Text("Tipe Paket", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf(ScriptCategory.VVIP, ScriptCategory.PLUGIN)) { cat ->
+                items(
+                    listOf(
+                        ScriptCategory.VVIP,
+                        ScriptCategory.PLUGIN,
+                        ScriptCategory.CUSTOM,
+                        ScriptCategory.SYSTEM,
+                        ScriptCategory.PACKAGES
+                    )
+                ) { cat ->
                     FilterChip(
                         selected = category == cat,
                         onClick = { category = cat },

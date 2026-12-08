@@ -218,9 +218,12 @@ fun GameSpaceContent(
                 }
 
                 item {
-                    RogPlaytimeHeroCard(
+                    RogLiveSummaryCard(
                         activeGamesCount = activeGames.size,
-                        profileLabel = preferences.gameProfile.label
+                        pinnedGamesCount = preferences.pinnedGamePackages.size,
+                        profileLabel = preferences.gameProfile.label,
+                        fpsMetrics = fpsMetrics,
+                        telemetry = telemetry
                     )
                 }
 
@@ -376,6 +379,9 @@ fun GameSpaceContent(
     selectedDetailGame?.let { game ->
         RogGameDetailBottomSheet(
             game = game,
+            fpsMetrics = fpsMetrics,
+            telemetry = telemetry,
+            onTogglePin = { onTogglePinnedGame(game.packageName) },
             onDismiss = { selectedDetailGame = null },
             onLaunch = {
                 selectedDetailGame = null
@@ -386,13 +392,15 @@ fun GameSpaceContent(
 }
 
 @Composable
-private fun RogPlaytimeHeroCard(
+private fun RogLiveSummaryCard(
     activeGamesCount: Int,
-    profileLabel: String
+    pinnedGamesCount: Int,
+    profileLabel: String,
+    fpsMetrics: FpsMetrics,
+    telemetry: GameHardwareTelemetry
 ) {
-    val dayLabels = listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
-    val dayValues = listOf(1.5f, 2.0f, 0.8f, 1.2f, 2.5f, 3.5f, 2.8f) // Weekly hours sample
-    val maxVal = dayValues.maxOrNull() ?: 1f
+    val maxFps = fpsMetrics.refreshRateHz.coerceAtLeast(60).toFloat()
+    val samples = fpsMetrics.history.takeLast(12)
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -408,16 +416,23 @@ private fun RogPlaytimeHeroCard(
             ) {
                 Column {
                     Text(
-                        text = "Waktu Main Minggu Ini",
+                        text = "Telemetri Langsung • $activeGamesCount Game ($pinnedGamesCount pin)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "14 j 18 m",
+                        text = if (fpsMetrics.fps > 0) "${fpsMetrics.fps} FPS" else "${fpsMetrics.refreshRateHz} Hz",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                         fontFamily = MonoFontFamily,
                         color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Baterai ${telemetry.batteryPercent}%" +
+                            (if (telemetry.isCharging) " (Mengisi)" else "") +
+                            (if (telemetry.batteryTempC > 0f) " • ${"%.1f".format(telemetry.batteryTempC)}°C" else ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -436,40 +451,26 @@ private fun RogPlaytimeHeroCard(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
-
-            // Daily Playtime Bar Graph
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(90.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                dayLabels.forEachIndexed { idx, day ->
-                    val value = dayValues[idx]
-                    val isToday = idx == 6
-                    val barHeightFraction = (value / maxVal).coerceIn(0.08f, 1f)
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.weight(1f)
-                    ) {
+            if (samples.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    samples.forEachIndexed { idx, value ->
+                        val frac = (value / maxFps).coerceIn(0.1f, 1f)
+                        val isLatest = idx == samples.lastIndex
                         Box(
                             modifier = Modifier
-                                .width(18.dp)
-                                .fillMaxHeight(barHeightFraction)
+                                .weight(1f)
+                                .fillMaxHeight(frac)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(
-                                    if (isToday) RogCrimsonRed else MaterialTheme.colorScheme.surfaceContainer
+                                    if (isLatest) RogCrimsonRed else RogCrimsonRed.copy(alpha = 0.38f)
                                 )
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = day,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isToday) RogCrimsonRed else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -678,6 +679,11 @@ private fun RogAutomationTogglesCard(
                 checked = preferences.gameDndEnabled,
                 onCheckedChange = onToggleDnd
             )
+            if (!telemetry.hasDndAccess) {
+                TextButton(onClick = onOpenDndSettings) {
+                    Text("Beri Izin Akses Jangan Ganggu")
+                }
+            }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
@@ -719,6 +725,9 @@ private fun RogAutomationTogglesCard(
 @Composable
 private fun RogGameDetailBottomSheet(
     game: InstalledGameApp,
+    fpsMetrics: FpsMetrics,
+    telemetry: GameHardwareTelemetry,
+    onTogglePin: () -> Unit,
     onDismiss: () -> Unit,
     onLaunch: () -> Unit
 ) {
@@ -747,42 +756,53 @@ private fun RogGameDetailBottomSheet(
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = game.appName,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = game.packageName,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onTogglePin) {
+                    Icon(
+                        imageVector = Icons.Filled.PushPin,
+                        contentDescription = if (game.isPinned) "Lepas sematan" else "Sematkan game",
+                        tint = if (game.isPinned) RogCrimsonRed else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
             Spacer(Modifier.height(18.dp))
 
-            // ROG Stats Grid
+            // Live device stats before launch
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 RogStatTile(
-                    label = "FPS Rata-rata",
-                    value = "60 FPS",
+                    label = "FPS Saat Ini",
+                    value = if (fpsMetrics.fps > 0) "${fpsMetrics.fps} FPS" else "${fpsMetrics.refreshRateHz}Hz",
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
                 RogStatTile(
-                    label = "Suhu Puncak",
-                    value = "39 °C",
+                    label = "Suhu Baterai",
+                    value = if (telemetry.batteryTempC > 0f) "${"%.1f".format(telemetry.batteryTempC)}°C" else "--°C",
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
                 RogStatTile(
-                    label = "Baterai / Jam",
-                    value = "15%",
+                    label = "RAM Bebas",
+                    value = "${telemetry.availableRamMb}MB",
                     modifier = Modifier.weight(1f)
                 )
             }

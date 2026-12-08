@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.adb.AdbConnectionState
@@ -80,7 +83,16 @@ fun TerminalScreen(
 ) {
     val context = LocalContext.current
     var commandInput by rememberSaveable { mutableStateOf("") }
+    var commandHistory by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val listState = rememberLazyListState()
+
+    val submitCommand: (String) -> Unit = { raw ->
+        val trimmed = raw.trim()
+        if (trimmed.isNotEmpty() && !isExecuting) {
+            commandHistory = (listOf(trimmed) + commandHistory.filterNot { it == trimmed }).take(10)
+            onRunCommand(trimmed)
+        }
+    }
 
     val quickCommands = remember {
         listOf(
@@ -174,6 +186,7 @@ fun TerminalScreen(
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val text = terminalLines.joinToString("\n") { it.text }
                             clipboard.setPrimaryClip(ClipData.newPlainText("Mizzx PRIME Log", text))
+                            Toast.makeText(context, "Output konsol disalin", Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.testTag("copy_terminal_button")
                     ) {
@@ -227,15 +240,37 @@ fun TerminalScreen(
                 }
             }
 
+            // Session Command History Recall Chips
+            if (commandHistory.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(commandHistory, key = { "hist_$it" }) { prevCmd ->
+                        AssistChip(
+                            onClick = { commandInput = prevCmd },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.History,
+                                    contentDescription = "Panggil perintah sebelumnya",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = prevCmd,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(fontFamily = MonoFontFamily, fontSize = 11.sp)
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
             // Quick Command Chips
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(quickCommands) { cmd ->
                     AssistChip(
-                        onClick = {
-                            if (!isExecuting) {
-                                onRunCommand(cmd)
-                            }
-                        },
+                        onClick = { submitCommand(cmd) },
                         label = {
                             Text(
                                 text = cmd,
@@ -259,7 +294,7 @@ fun TerminalScreen(
                         val ready = connectionState is AdbConnectionState.Connected || shizukuStatus.isReady
                         Text(
                             if (ready) "shell > ketik perintah..."
-                            else "Aktifkan Shizuku dan berikan izin..."
+                            else "Aktifkan Shizuku atau Debug Nirkabel..."
                         )
                     },
                     textStyle = TextStyle(fontFamily = MonoFontFamily, fontSize = 13.sp),
@@ -270,7 +305,7 @@ fun TerminalScreen(
                             if (commandInput.isNotBlank() && !isExecuting) {
                                 val cmd = commandInput
                                 commandInput = ""
-                                onRunCommand(cmd)
+                                submitCommand(cmd)
                             }
                         }
                     ),
@@ -298,7 +333,7 @@ fun TerminalScreen(
                         onClick = {
                             val cmd = commandInput
                             commandInput = ""
-                            onRunCommand(cmd)
+                            submitCommand(cmd)
                         },
                         modifier = Modifier
                             .size(48.dp)
