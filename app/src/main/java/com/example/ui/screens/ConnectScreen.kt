@@ -1,7 +1,8 @@
 package com.example.ui.screens
 
 import android.content.Intent
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,13 +11,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Refresh
@@ -25,10 +29,10 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -38,17 +42,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.adb.AdbConnectionState
 import com.example.prime.PrimeIntroActivity
 import com.example.prime.PrimeSwitch
 import com.example.prime.SoundFx
 import com.example.shizuku.ShizukuStatus
 import com.example.ui.theme.PrimeCard
+import com.example.ui.theme.PrimeSectionTitle
 
 @Composable
 fun ConnectScreen(
@@ -70,10 +79,10 @@ fun ConnectScreen(
     modifier: Modifier = Modifier
 ) {
     val statusText = when {
-        !shizukuStatus.isInstalled -> "Shizuku belum terpasang"
-        !shizukuStatus.isBinderAlive -> "Layanan belum berjalan"
-        !shizukuStatus.hasPermission -> "Izin aplikasi diperlukan"
-        else -> "Siap menjalankan shell"
+        !shizukuStatus.isInstalled -> "Belum terpasang"
+        !shizukuStatus.isBinderAlive -> "Layanan nonaktif"
+        !shizukuStatus.hasPermission -> "Perlu izin"
+        else -> "Siap (${shizukuStatus.privilegeLabel})"
     }
     val statusColor = when {
         shizukuStatus.isReady -> MaterialTheme.colorScheme.primary
@@ -84,18 +93,18 @@ fun ConnectScreen(
     val wirelessActive = wirelessConnectionState is AdbConnectionState.Connected
     val connectionLevel = (if (shizukuActive) 1 else 0) + (if (wirelessActive) 1 else 0)
     val levelTitle = when (connectionLevel) {
-        2 -> "Level 2 • Dual Engine (Maksimal)"
-        1 -> "Level 1 • Aktif (${if (shizukuActive) "Shizuku" else "Debug Nirkabel"})"
-        else -> "Level 0 • Belum Terhubung"
+        2 -> "Dual Engine • Maksimal"
+        1 -> "Aktif (${if (shizukuActive) "Shizuku" else "ADB Nirkabel"})"
+        else -> "Siaga • Belum Terhubung"
     }
     val levelDesc = when (connectionLevel) {
         2 -> "Shizuku dan Debug Nirkabel aktif bersamaan. Jalur shell & optimasi berada di level maksimal."
         1 -> "Satu jalur aktif dan siap menjalankan shell. Aktifkan keduanya untuk mencapai Level 2."
-        else -> "Aktifkan Shizuku atau Debug Nirkabel untuk membuka fitur shell, animasi, dan resolusi pixel."
+        else -> "Aktifkan Shizuku atau Debug Nirkabel untuk membuka fitur shell, optimasi, dan telemetri sistem."
     }
     val levelColor = when (connectionLevel) {
         2 -> MaterialTheme.colorScheme.primary
-        1 -> MaterialTheme.colorScheme.tertiary
+        1 -> MaterialTheme.colorScheme.secondary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -107,51 +116,91 @@ fun ConnectScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 720.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. GAME PRIME Card di paling atas
+            // 1. Hero GAME PRIME Deck
             item {
                 PrimeCard(
                     modifier = Modifier.fillMaxWidth(),
-                    accent = MaterialTheme.colorScheme.primary
+                    accent = MaterialTheme.colorScheme.primary,
+                    showSubtleGrid = true
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.5.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                    Text(
+                                        text = if (connectionLevel > 0) "ENGINE READY" else "PRIME SUITE",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                ),
                                 modifier = Modifier.size(40.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.SportsEsports,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(20.dp)
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(21.dp)
                                     )
                                 }
                             }
-                            Column {
-                                Text(
-                                    text = "GAME PRIME",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Kelola game terdeteksi & performa hardware",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "GAME PRIME",
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    letterSpacing = (-0.3).sp
+                                ),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Kelola game terdeteksi, kontrol performa hardware, dan akselerasi frame rate dalam satu sentuhan.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
                         val context = LocalContext.current
                         LaunchedEffect(Unit) { SoundFx.init(context.applicationContext) }
 
@@ -169,13 +218,49 @@ fun ConnectScreen(
                 }
             }
 
-            // 2. Level Koneksi Gabungan (Shizuku + Wireless Debugging)
+            // 2. Akses Cepat Bento Row (prominent above fold)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    QuickBentoCard(
+                        title = "Module & Skrip",
+                        subtitle = "$scriptsCount tersimpan",
+                        badgeText = scriptsCount.toString(),
+                        icon = Icons.Filled.Extension,
+                        accent = MaterialTheme.colorScheme.primary,
+                        onClick = onNavigateToScripts,
+                        testTag = "quick_access_scripts_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickBentoCard(
+                        title = "Fitur Pro",
+                        subtitle = "FF Sensi, DNS & FPS",
+                        badgeText = "PRO",
+                        icon = Icons.Filled.Tune,
+                        accent = MaterialTheme.colorScheme.secondary,
+                        onClick = onNavigateToFeature,
+                        testTag = "quick_access_feature_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // 3. Bridge & Level Koneksi Deck
+            item {
+                PrimeSectionTitle(
+                    title = "Jalur Bridge Shell",
+                    accent = levelColor
+                )
+            }
+
             item {
                 PrimeCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("shizuku_status_card"),
-                    accent = MaterialTheme.colorScheme.tertiary
+                    accent = levelColor
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -205,14 +290,15 @@ fun ConnectScreen(
                             ) {
                                 Surface(
                                     color = levelColor.copy(alpha = 0.16f),
-                                    shape = MaterialTheme.shapes.small
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, levelColor.copy(alpha = 0.35f))
                                 ) {
                                     Text(
                                         text = "LV $connectionLevel / 2",
                                         color = levelColor,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                     )
                                 }
                                 IconButton(
@@ -226,112 +312,123 @@ fun ConnectScreen(
                             }
                         }
 
-                        LinearProgressIndicator(
-                            progress = { connectionLevel / 2f },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = levelColor
-                        )
-
-                        Text(
-                            text = levelDesc,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-
+                        // Segmented 2-step level bar
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Surface(
-                                modifier = Modifier.weight(1f),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
-                                shape = MaterialTheme.shapes.small
-                            ) {
-                                Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                    Text(
-                                        text = "Shizuku",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = if (shizukuActive) "Aktif (${shizukuStatus.privilegeLabel})" else statusText,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = statusColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Surface(
-                                modifier = Modifier.weight(1f),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
-                                shape = MaterialTheme.shapes.small
-                            ) {
-                                Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                    Text(
-                                        text = "Debug Nirkabel",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    val wirelessLabel = when (wirelessConnectionState) {
-                                        is AdbConnectionState.Connected ->
-                                            "Terhubung (${wirelessConnectionState.port})"
-                                        is AdbConnectionState.Connecting -> "Menghubungkan…"
-                                        is AdbConnectionState.Error -> "Gagal terhubung"
-                                        AdbConnectionState.Disconnected -> "Belum terhubung"
-                                    }
-                                    Text(
-                                        text = wirelessLabel,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = when (wirelessConnectionState) {
-                                            is AdbConnectionState.Connected -> MaterialTheme.colorScheme.primary
-                                            is AdbConnectionState.Connecting -> MaterialTheme.colorScheme.tertiary
-                                            is AdbConnectionState.Error -> MaterialTheme.colorScheme.error
-                                            AdbConnectionState.Disconnected -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-
-                        // Kontrol Shizuku
-                        if (!shizukuStatus.isReady) {
-                            Button(
-                                onClick = if (shizukuStatus.isBinderAlive) {
-                                    onRequestShizukuPermission
-                                } else {
-                                    onOpenShizukuApp
-                                },
-                                enabled = !isExecuting,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("shizuku_primary_action")
-                            ) {
-                                Text(
-                                    when {
-                                        !shizukuStatus.isInstalled -> "Buka aplikasi Shizuku"
-                                        !shizukuStatus.isBinderAlive -> "Aktifkan Shizuku"
-                                        else -> "Minta izin Shizuku"
-                                    },
-                                    fontWeight = FontWeight.Bold
+                            repeat(2) { step ->
+                                val active = step < connectionLevel
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (active) {
+                                                Brush.horizontalGradient(
+                                                    listOf(
+                                                        MaterialTheme.colorScheme.primary,
+                                                        MaterialTheme.colorScheme.secondary
+                                                    )
+                                                )
+                                            } else {
+                                                Brush.horizontalGradient(
+                                                    listOf(
+                                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                                    )
+                                                )
+                                            }
+                                        )
                                 )
                             }
                         }
-                        OutlinedButton(
-                            onClick = onOpenShizukuApp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .testTag("open_shizuku_button")
+
+                        Text(
+                            text = levelDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Buka Shizuku", fontWeight = FontWeight.Bold)
+                            BridgeStatusTile(
+                                title = "Shizuku",
+                                value = statusText,
+                                dotColor = statusColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                            val wirelessLabel = when (wirelessConnectionState) {
+                                is AdbConnectionState.Connected ->
+                                    "Aktif (${wirelessConnectionState.port})"
+                                is AdbConnectionState.Connecting -> "Menyambung…"
+                                is AdbConnectionState.Error -> "Gagal"
+                                AdbConnectionState.Disconnected -> "Siaga"
+                            }
+                            val wirelessColor = when (wirelessConnectionState) {
+                                is AdbConnectionState.Connected -> MaterialTheme.colorScheme.primary
+                                is AdbConnectionState.Connecting -> MaterialTheme.colorScheme.secondary
+                                is AdbConnectionState.Error -> MaterialTheme.colorScheme.error
+                                AdbConnectionState.Disconnected -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            BridgeStatusTile(
+                                title = "ADB Nirkabel",
+                                value = wirelessLabel,
+                                dotColor = wirelessColor,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
 
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                        // Kontrol Shizuku (compact side-by-side when action needed)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (!shizukuStatus.isReady) {
+                                Button(
+                                    onClick = if (shizukuStatus.isBinderAlive) {
+                                        onRequestShizukuPermission
+                                    } else {
+                                        onOpenShizukuApp
+                                    },
+                                    enabled = !isExecuting,
+                                    modifier = Modifier
+                                        .weight(1.2f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("shizuku_primary_action")
+                                ) {
+                                    Text(
+                                        when {
+                                            !shizukuStatus.isInstalled -> "Pasang Shizuku"
+                                            !shizukuStatus.isBinderAlive -> "Aktifkan Shizuku"
+                                            else -> "Minta Izin"
+                                        },
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onOpenShizukuApp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("open_shizuku_button")
+                            ) {
+                                Text(
+                                    "Buka Shizuku",
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
 
                         // Kontrol Wireless Debugging
                         WirelessDebuggingControlSection(
@@ -341,7 +438,7 @@ fun ConnectScreen(
                             onStartAdbConnection = onStartAdbConnection
                         )
 
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = onNavigateToWireless,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -355,7 +452,7 @@ fun ConnectScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Buka Debug Nirkabel & Log mDNS",
+                                text = "Debug Nirkabel & Log mDNS",
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -368,6 +465,7 @@ fun ConnectScreen(
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     contentColor = MaterialTheme.colorScheme.error
                                 ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .minimumInteractiveComponentSize()
@@ -386,90 +484,153 @@ fun ConnectScreen(
                 }
             }
 
-            // 3. Akses Cepat
+            // 4. Informasi Perangkat
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    PrimeCard(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(onClick = onNavigateToScripts)
-                            .minimumInteractiveComponentSize()
-                            .testTag("quick_access_scripts_card"),
-                        accent = MaterialTheme.colorScheme.primary
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Extension,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Text(
-                                text = "Module & Skrip",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "$scriptsCount tersimpan",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    PrimeCard(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(onClick = onNavigateToFeature)
-                            .minimumInteractiveComponentSize()
-                            .testTag("quick_access_feature_card"),
-                        accent = MaterialTheme.colorScheme.tertiary
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Tune,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Text(
-                                text = "Fitur Pro",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "FF Sensi, DNS & FPS",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+                PrimeSectionTitle(
+                    title = "Spesifikasi Perangkat",
+                    accent = MaterialTheme.colorScheme.secondary
+                )
             }
 
-            // 4. Informasi Perangkat
             item {
                 DeviceInformationCard(
                     keyFingerprint = keyFingerprint?.takeIf { it.isNotBlank() }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun QuickBentoCard(
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    PrimeCard(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .testTag(testTag),
+        accent = accent,
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(11.dp),
+                    color = accent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    tint = accent.copy(alpha = 0.8f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BridgeStatusTile(
+    title: String,
+    value: String,
+    dotColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, dotColor.copy(alpha = 0.25f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = dotColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

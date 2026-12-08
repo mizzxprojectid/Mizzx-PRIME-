@@ -18,11 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DeveloperMode
@@ -38,17 +35,12 @@ import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.WifiTethering
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -70,13 +62,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.cloud.CloudScript
 import com.example.cloud.CloudUiState
+import com.example.cloud.UserInfoProfile
 import com.example.data.ExecutionBackend
 import com.example.data.WirelessPreferences
 import com.example.license.LicenseProfileCard
 import com.example.stats.UserStatsCard
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.PrimeCard
+import com.example.ui.theme.PrimeSectionTitle
 
 @Composable
 fun SettingsScreen(
@@ -100,20 +94,13 @@ fun SettingsScreen(
     onOpenWirelessDebug: () -> Unit = {},
     onOpenUsageAccessSettings: () -> Unit = {},
     onResetRsaIdentity: () -> Unit = {},
-    accountDisplayName: String? = null,
-    accountEmail: String? = null,
+    isFirebaseSignedIn: Boolean = false,
     globalUserCountState: CloudUiState<Long> = CloudUiState.Loading,
-    cloudScriptsState: CloudUiState<List<CloudScript>> = CloudUiState.Loading,
-    isCloudSyncing: Boolean = false,
-    cloudSyncStatusMessage: String? = null,
-    onBackupScriptsToCloud: () -> Unit = {},
-    onRestoreScriptsFromCloud: (List<CloudScript>) -> Unit = {},
-    onSignOut: () -> Unit = {},
+    userProfileState: CloudUiState<UserInfoProfile?> = CloudUiState.Loading,
     modifier: Modifier = Modifier
 ) {
     var showClearHistoryDialog by rememberSaveable { mutableStateOf(false) }
     var showResetRsaDialog by rememberSaveable { mutableStateOf(false) }
-    var showSignOutDialog by rememberSaveable { mutableStateOf(false) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -141,142 +128,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Akun Google & Cloud Sync section
-            item {
-                SettingsSectionHeader(title = "Akun & Cloud Sync")
-            }
-
-            item {
-                val cloudList = (cloudScriptsState as? CloudUiState.Success)?.data.orEmpty()
-                val cloudSummary = when (cloudScriptsState) {
-                    CloudUiState.Loading -> "Memuat cadangan cloud…"
-                    is CloudUiState.Success -> "${cloudList.size} skrip tersimpan di Firebase Cloud"
-                    is CloudUiState.Error -> "Gagal memuat cloud: ${cloudScriptsState.message}"
-                }
-                SettingsGroupCard {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp)
-                            ) {
-                                SettingsLeadingBadge(icon = Icons.Filled.AccountCircle)
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = accountDisplayName?.takeIf { it.isNotBlank() }
-                                            ?: "Akun Google Terhubung",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (!accountEmail.isNullOrBlank()) {
-                                        Text(
-                                            text = accountEmail,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Text(
-                                        text = cloudSummary,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (cloudScriptsState is CloudUiState.Error) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.primary
-                                        }
-                                    )
-                                }
-                            }
-                            if (isCloudSyncing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilledTonalButton(
-                                onClick = onBackupScriptsToCloud,
-                                enabled = !isCloudSyncing && scriptsCount > 0,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("settings_cloud_backup_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CloudUpload,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Cadangkan ($scriptsCount)",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { onRestoreScriptsFromCloud(cloudList) },
-                                enabled = !isCloudSyncing && cloudList.isNotEmpty(),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("settings_cloud_restore_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CloudDownload,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "Pulihkan (${cloudList.size})",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        if (!cloudSyncStatusMessage.isNullOrBlank()) {
-                            Text(
-                                text = cloudSyncStatusMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-
-                    SettingsActionRow(
-                        icon = Icons.AutoMirrored.Filled.Logout,
-                        title = "Keluar dari Akun Google",
-                        subtitle = "Hentikan sinkronisasi Firebase & ganti akun",
-                        onClick = { showSignOutDialog = true },
-                        testTag = "settings_sign_out_button"
-                    )
-                }
-            }
-
             // License section
             item {
                 SettingsSectionHeader(title = "Lisensi")
@@ -286,13 +137,17 @@ fun SettingsScreen(
                 LicenseProfileCard()
             }
 
-            // Komunitas / jumlah pengguna
+            // Info pengguna & jumlah pengguna komunitas
             item {
-                SettingsSectionHeader(title = "Komunitas")
+                SettingsSectionHeader(title = "Info Pengguna")
             }
 
             item {
-                UserStatsCard(globalCountState = globalUserCountState)
+                UserStatsCard(
+                    isSignedIn = isFirebaseSignedIn,
+                    globalCountState = globalUserCountState,
+                    userProfileState = userProfileState
+                )
             }
 
             // Appearance & Terminal section
@@ -305,7 +160,7 @@ fun SettingsScreen(
                     SettingsSwitchRow(
                         icon = Icons.Filled.DarkMode,
                         title = "Mode Gelap",
-                        subtitle = if (preferences.darkTheme) "Tema gelap Obsidian aktif" else "Tema terang aktif",
+                        subtitle = if (preferences.darkTheme) "Tema gelap Apex Emerald aktif" else "Tema terang Glacial Porcelain aktif",
                         checked = preferences.darkTheme,
                         onCheckedChange = onSetDarkTheme,
                         testTag = "settings_dark_theme_switch"
@@ -499,7 +354,7 @@ fun SettingsScreen(
                     SettingsActionRow(
                         icon = Icons.Filled.DoNotDisturbOn,
                         title = "Akses Jangan Ganggu (DND)",
-                        subtitle = "Kelola izin fokus notifikasi untuk Mode Game Space",
+                        subtitle = "Kelola izin fokus notifikasi saat bermain game",
                         onClick = onOpenDndSettings,
                         testTag = "settings_open_dnd_button"
                     )
@@ -673,66 +528,31 @@ fun SettingsScreen(
             }
         )
     }
-
-    if (showSignOutDialog) {
-        AlertDialog(
-            onDismissRequest = { showSignOutDialog = false },
-            icon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
-            title = { Text("Keluar dari Akun Google?") },
-            text = {
-                Text("Skrip lokal tetap tersimpan di perangkat, tetapi sinkronisasi Firebase akan berhenti hingga Anda masuk kembali.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSignOutDialog = false
-                        onSignOut()
-                    },
-                    modifier = Modifier.testTag("confirm_sign_out_dialog_button")
-                ) {
-                    Text("Keluar", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSignOutDialog = false }) {
-                    Text("Batal")
-                }
-            }
-        )
-    }
 }
 
 @Composable
 private fun SettingsSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(top = 2.dp)
-    )
+    PrimeSectionTitle(title = title)
 }
 
 @Composable
 private fun SettingsGroupCard(
     content: @Composable () -> Unit
 ) {
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+    PrimeCard(
+        accent = MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column {
-            content()
-        }
+        content()
     }
 }
 
 @Composable
 private fun SettingsLeadingBadge(icon: ImageVector) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+        shape = RoundedCornerShape(11.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
         modifier = Modifier.size(38.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {

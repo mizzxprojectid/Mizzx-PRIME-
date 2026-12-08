@@ -84,10 +84,6 @@ class AdbKeyManager(private val context: Context) {
         }
     }
 
-    init {
-        ensureProviders()
-    }
-
     @Synchronized
     fun getOrCreateIdentity(): Pair<PrivateKey, X509Certificate> {
         val existingKey = cachedPrivateKey
@@ -95,6 +91,8 @@ class AdbKeyManager(private val context: Context) {
         if (existingKey != null && existingCert != null) {
             return existingKey to existingCert
         }
+
+        ensureProviders()
 
         if (privateKeyFile.exists() && certFile.exists()) {
             try {

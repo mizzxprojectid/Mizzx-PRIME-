@@ -15,8 +15,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-val Red = Color(0xFFFF3D5A)
-val Orange = Color(0xFFFF9A3D)
+val Red = Color(0xFF1EE6A3)
+val Orange = Color(0xFF38BDF8)
 
 /** Hexagon (ujung atas runcing), r = jari-jari. */
 fun hexPath(c: Offset, r: Float): Path = Path().apply {
@@ -67,7 +67,7 @@ fun DrawScope.drawLogo(
         listOf(Orange, Red), Offset(c.x - r * .9f, c.y - r), Offset(c.x + r * .9f, c.y + r)
     )
     val brM: Brush = if (tint != null) SolidColor(tint) else Brush.verticalGradient(
-        listOf(Color(0xFFFFF2EC), Color(0xFFFF6A4D), Color(0xFFFF2E4D)), c.y - r * .45f, c.y + r * .45f
+        listOf(Color(0xFFECF9F5), Color(0xFF4CF8BF), Color(0xFF07B981)), c.y - r * .45f, c.y + r * .45f
     )
     if (tint == null && fill > 0f) drawPath(hex, Red.copy(alpha = .13f * fill * alpha))
     if (tint == null && glow > 0f) {
@@ -78,7 +78,7 @@ fun DrawScope.drawLogo(
     }
     drawPath(hex.part(outer), brOuter, alpha = alpha, style = Stroke(r * .1f, join = StrokeJoin.Miter))
     drawPath(
-        hexPath(c, r * .82f).part(inner), Color(0xFFFF785A).copy(alpha = .55f * alpha),
+        hexPath(c, r * .82f).part(inner), Color(0xFF38BDF8).copy(alpha = .55f * alpha),
         style = Stroke(r * .028f)
     )
     drawPath(
@@ -112,7 +112,7 @@ class LogoShape(val c: Offset, val r: Float) {
         listOf(Orange, Red), Offset(c.x - r * .9f, c.y - r), Offset(c.x + r * .9f, c.y + r)
     )
     val brM: Brush = Brush.verticalGradient(
-        listOf(Color(0xFFFFF2EC), Color(0xFFFF6A4D), Color(0xFFFF2E4D)), c.y - r * .45f, c.y + r * .45f
+        listOf(Color(0xFFECF9F5), Color(0xFF4CF8BF), Color(0xFF07B981)), c.y - r * .45f, c.y + r * .45f
     )
 
     /**
@@ -152,7 +152,7 @@ fun DrawScope.drawLogoFast(
     }
     drawPath(shape.outerPart, shape.brOuter, alpha = alpha, style = Stroke(r * .1f, join = StrokeJoin.Miter))
     drawPath(
-        shape.innerPart, Color(0xFFFF785A).copy(alpha = .55f * alpha),
+        shape.innerPart, Color(0xFF38BDF8).copy(alpha = .55f * alpha),
         style = Stroke(r * .028f)
     )
     drawPath(

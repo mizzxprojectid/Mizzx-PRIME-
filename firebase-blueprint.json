@@ -14,7 +14,7 @@
     },
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Per-user private registration metadata for Mizzx PRIME+.",
+      "description": "Per-user private registration and user info metadata for Mizzx PRIME+.",
       "type": "object",
       "properties": {
         "userId": {
@@ -45,82 +45,16 @@
         }
       },
       "required": ["userId", "appVersion", "sdk", "createdAt", "lastSeen"]
-    },
-    "CloudScript": {
-      "title": "CloudScript",
-      "description": "Cloud-backed shell script or module authored or imported by an authenticated user.",
-      "type": "object",
-      "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Owner Firebase Auth UID matching the parent {userId} path segment."
-        },
-        "name": {
-          "type": "string",
-          "description": "Display name of the script or module (1..120 chars)."
-        },
-        "fileName": {
-          "type": "string",
-          "description": "Shell filename ending in .sh (1..120 chars)."
-        },
-        "description": {
-          "type": "string",
-          "description": "Short summary of the script (0..500 chars)."
-        },
-        "category": {
-          "type": "string",
-          "enum": ["PACKAGES", "SYSTEM", "CUSTOM", "VVIP", "PLUGIN"],
-          "description": "Script category matching ScriptCategory enum name."
-        },
-        "content": {
-          "type": "string",
-          "description": "Shell script body content (1..200000 chars)."
-        },
-        "autoRunOnConnect": {
-          "type": "boolean",
-          "description": "Whether the script executes automatically once shell bridge connects."
-        },
-        "runOrder": {
-          "type": "integer",
-          "description": "Execution ordering index (0..10000)."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Immutable creation timestamp (clients must submit FieldValue.serverTimestamp())."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Last modification timestamp (clients must submit FieldValue.serverTimestamp())."
-        }
-      },
-      "required": [
-        "userId",
-        "name",
-        "fileName",
-        "description",
-        "category",
-        "content",
-        "autoRunOnConnect",
-        "runOrder",
-        "createdAt",
-        "updatedAt"
-      ]
     }
   },
   "firestore": {
     "/stats/global": {
       "schema": { "$ref": "#/entities/GlobalStats" },
-      "description": "Singleton document storing total registered user count."
+      "description": "Singleton non-PII document storing total registered user count. Public single-document get (no list); writes require signed-in atomic +1 batch alongside new /users/{userId}."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Owner-only user registration and device version metadata."
-    },
-    "/users/{userId}/scripts/{scriptId}": {
-      "schema": { "$ref": "#/entities/CloudScript" },
-      "description": "Per-user cloud backup of shell scripts and modules."
+      "description": "Owner-only user info and device version metadata."
     }
   }
 }

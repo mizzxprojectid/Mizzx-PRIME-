@@ -14,17 +14,16 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 private val DarkColorScheme = darkColorScheme(
-    primary = NeonRed,
-    onPrimary = NeonRedOn,
-    primaryContainer = NeonRedContainer,
-    onPrimaryContainer = NeonRedOnContainer,
+    primary = ApexEmerald,
+    onPrimary = ApexEmeraldOn,
+    primaryContainer = ApexEmeraldContainer,
+    onPrimaryContainer = ApexEmeraldOnContainer,
 
     secondary = NeonCyan,
     onSecondary = NeonCyanOn,
-    // Sengaja merah gelap: indikator NavigationBar / chip terpilih
-    // memakai secondaryContainer, jadi tampil merah (bukan cyan).
-    secondaryContainer = NeonRedContainer,
-    onSecondaryContainer = NeonRedOnContainer,
+    // Indikator aktif NavigationBar & FilterChip memakai nuansa emerald-teal
+    secondaryContainer = NavIndicatorDark,
+    onSecondaryContainer = NavOnIndicatorDark,
 
     tertiary = NeonAmber,
     onTertiary = NeonAmberOn,
@@ -37,7 +36,7 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = TextPrimaryDark,
     surfaceVariant = PrimeSurfaceMid,
     onSurfaceVariant = TextSecondaryDark,
-    surfaceTint = NeonRed,
+    surfaceTint = ApexEmerald,
 
     surfaceContainerLowest = PrimeSurfaceLowest,
     surfaceContainerLow = PrimeSurfaceLow,
@@ -59,34 +58,47 @@ private val LightColorScheme = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = RedContainerLight,
     onPrimaryContainer = RedOnContainerLight,
+
     secondary = CyanSecondaryLight,
     onSecondary = Color.White,
     secondaryContainer = RedContainerLight,
     onSecondaryContainer = RedOnContainerLight,
+
     tertiary = AmberTertiaryLight,
     onTertiary = Color.White,
     tertiaryContainer = AmberContainerLight,
     onTertiaryContainer = AmberOnContainerLight,
+
     background = LightBackground,
     onBackground = TextPrimaryLight,
     surface = LightSurface,
     onSurface = TextPrimaryLight,
     surfaceVariant = LightSurfaceVariant,
     onSurfaceVariant = TextSecondaryLight,
+    surfaceTint = RedPrimaryLight,
+
+    surfaceContainerLowest = LightSurfaceLowest,
+    surfaceContainerLow = LightSurfaceLow,
+    surfaceContainer = LightSurfaceMid,
+    surfaceContainerHigh = LightSurfaceHigh,
+    surfaceContainerHighest = LightSurfaceHighest,
+
     outline = LightOutline,
+    outlineVariant = LightOutlineSoft,
+
     error = ErrorLight,
     onError = Color.White,
     errorContainer = ErrorContainerLight,
     onErrorContainer = OnErrorContainerLight
 )
 
-// Sudut lebih tegas dari sebelumnya (10/16/22) → terasa lebih "tajam"
+// Siluet modern membulat halus namun tetap presisi
 val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable

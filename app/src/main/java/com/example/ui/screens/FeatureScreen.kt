@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Card
@@ -60,8 +59,6 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.data.BenchmarkResultEntity
-import com.example.data.GameGraphicsSettings
-import com.example.data.GamePerformanceProfile
 import com.example.data.OptimizerBackupEntity
 import com.example.data.OptimizerLogEntity
 import com.example.data.WirelessPreferences
@@ -91,6 +88,7 @@ import com.example.ui.components.SmartSwitchDpiSection
 import com.example.ui.components.ThermalGuardSection
 import com.example.ui.components.TouchBoostSection
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.PrimeCard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,8 +100,6 @@ fun FeatureScreen(
     preferences: WirelessPreferences,
     systemOverlayRunning: Boolean,
     hasOverlayPermission: Boolean,
-    hasUsageStatsPermission: Boolean,
-    isGameTurboRunning: Boolean,
     activeTurboGameName: String?,
     isAdbConnected: Boolean,
     isShizukuReady: Boolean,
@@ -122,23 +118,7 @@ fun FeatureScreen(
     onToggleSystemOverlay: (Boolean) -> Unit,
     onSelectSourceMode: (FpsSourceMode) -> Unit,
     onOpenOverlaySettings: () -> Unit,
-    onOpenUsageAccessSettings: () -> Unit,
-    onToggleGameSpace: (Boolean) -> Unit,
-    onToggleGameTurbo: (Boolean) -> Unit,
-    onToggleAutoExpandPanel: (Boolean) -> Unit,
-    onShowGamePanelNow: () -> Unit,
-    onSelectGameProfile: (GamePerformanceProfile) -> Unit,
-    onSaveGameGraphicsProfile: (String, GameGraphicsSettings) -> Unit,
-    onApplyGamePerformanceProfile: (String, GamePerformanceProfile) -> Unit,
-    onToggleGameDnd: (Boolean) -> Unit,
-    onOpenDndSettings: () -> Unit,
-    onToggleGameKeepScreenOn: (Boolean) -> Unit,
-    onToggleGameAutoFpsOverlay: (Boolean) -> Unit,
-    onToggleGameFastAnimations: (Boolean) -> Unit,
-    onSetMediaVolume: (Int) -> Unit,
     onBoostGameRam: () -> Unit,
-    onTogglePinnedGame: (String) -> Unit,
-    onLaunchGame: (InstalledGameApp) -> Unit,
     onSelectOptimizerPreset: (OptimizerPreset) -> Unit = {},
     onToggleOptimizerModule: (OptimizerModule) -> Unit = {},
     onToggleOptimizerTargetPackage: (String) -> Unit = {},
@@ -210,11 +190,12 @@ fun FeatureScreen(
                     .widthIn(max = 720.dp)
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
+                val activeTab = selectedTab.coerceIn(0, 1)
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
-                        selected = selectedTab == 0,
+                        selected = activeTab == 0,
                         onClick = { selectedTab = 0 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         icon = {
                             Icon(
                                 imageVector = Icons.Filled.RocketLaunch,
@@ -227,24 +208,9 @@ fun FeatureScreen(
                         Text("Tools", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     SegmentedButton(
-                        selected = selectedTab == 1,
+                        selected = activeTab == 1,
                         onClick = { selectedTab = 1 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Filled.SportsEsports,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        modifier = Modifier.testTag("feature_tab_gamespace")
-                    ) {
-                        Text("Game Space", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    SegmentedButton(
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         icon = {
                             Icon(
                                 imageVector = Icons.Filled.Speed,
@@ -265,7 +231,7 @@ fun FeatureScreen(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.TopCenter
             ) {
-                when (selectedTab) {
+                when (selectedTab.coerceIn(0, 1)) {
                     0 -> {
                         LazyColumn(
                             modifier = Modifier
@@ -345,39 +311,6 @@ fun FeatureScreen(
                                 )
                             }
                         }
-                    }
-                    1 -> {
-                        GameSpaceContent(
-                            fpsMetrics = fpsMetrics,
-                            telemetry = gameTelemetry,
-                            installedApps = installedApps,
-                            preferences = preferences,
-                            isBoostingRam = isBoostingRam,
-                            isBridgeReady = isBridgeReady,
-                            isGameTurboRunning = isGameTurboRunning,
-                            activeTurboGameName = activeTurboGameName,
-                            hasOverlayPermission = hasOverlayPermission,
-                            hasUsageStatsPermission = hasUsageStatsPermission,
-                            onToggleGameSpace = onToggleGameSpace,
-                            onToggleGameTurbo = onToggleGameTurbo,
-                            onToggleAutoExpandPanel = onToggleAutoExpandPanel,
-                            onOpenOverlaySettings = onOpenOverlaySettings,
-                            onOpenUsageAccessSettings = onOpenUsageAccessSettings,
-                            onShowGamePanelNow = onShowGamePanelNow,
-                            onSelectProfile = onSelectGameProfile,
-                            onSaveGameGraphicsProfile = onSaveGameGraphicsProfile,
-                            onApplyGamePerformanceProfile = onApplyGamePerformanceProfile,
-                            onToggleDnd = onToggleGameDnd,
-                            onOpenDndSettings = onOpenDndSettings,
-                            onToggleKeepScreenOn = onToggleGameKeepScreenOn,
-                            onToggleAutoFpsOverlay = onToggleGameAutoFpsOverlay,
-                            onToggleFastAnimations = onToggleGameFastAnimations,
-                            onSetMediaVolume = onSetMediaVolume,
-                            onBoostRam = onBoostGameRam,
-                            onTogglePinnedGame = onTogglePinnedGame,
-                            onLaunchGame = onLaunchGame,
-                            modifier = Modifier.widthIn(max = 720.dp)
-                        )
                     }
                     else -> {
                         FpsOverlayTabContent(
@@ -469,10 +402,9 @@ private fun FpsTelemetryHeroCard(
     isShizukuReady: Boolean
 ) {
     val target = fpsMetrics.refreshRateHz.coerceAtLeast(30)
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, fpsColor.copy(alpha = if (isActive) 0.65f else 0.35f)),
+    PrimeCard(
+        accent = fpsColor,
+        showSubtleGrid = true,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("feature_fps_hero_card")
@@ -480,14 +412,6 @@ private fun FpsTelemetryHeroCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            fpsColor.copy(alpha = 0.16f),
-                            MaterialTheme.colorScheme.surface
-                        )
-                    )
-                )
                 .padding(20.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -629,9 +553,8 @@ private fun FpsOverlaySettingsCard(
     onSelectSourceMode: (FpsSourceMode) -> Unit,
     onOpenOverlaySettings: () -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+    PrimeCard(
+        accent = fpsColor.copy(alpha = 0.7f),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("fps_overlay_control_card")

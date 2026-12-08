@@ -79,16 +79,16 @@ class OverlayService : Service() {
         private const val LOW_BATTERY = 15
 
         private const val MAX_OUTPUT_CHARS = 12_000
-        private val RED = Color.parseColor("#FF3D5A")
-        private val GOLD = Color.parseColor("#FF9A3D")
-        private val CYAN = Color.parseColor("#22E5FF")
-        private val GREEN = Color.parseColor("#3DFFA2")
-        private val SIDEBAR_BG = Color.argb(232, 10, 10, 12)
-        private val HANDLE_BG = Color.argb(185, 10, 10, 12)
-        private val CARD_BG = Color.argb(195, 22, 22, 28)
-        private val FIELD_BG = Color.argb(190, 14, 14, 18)
-        private val CHIP_BG = Color.argb(200, 29, 29, 36)
-        private val MUTED = Color.parseColor("#9B9BA8")
+        private val RED = Color.parseColor("#FF6B7A")
+        private val GOLD = Color.parseColor("#F4B860")
+        private val CYAN = Color.parseColor("#38BDF8")
+        private val GREEN = Color.parseColor("#1EE6A3")
+        private val SIDEBAR_BG = Color.argb(236, 8, 14, 20)
+        private val HANDLE_BG = Color.argb(198, 8, 14, 20)
+        private val CARD_BG = Color.argb(208, 15, 25, 35)
+        private val FIELD_BG = Color.argb(204, 10, 17, 24)
+        private val CHIP_BG = Color.argb(214, 22, 36, 50)
+        private val MUTED = Color.parseColor("#8FA7B8")
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -252,7 +252,7 @@ class OverlayService : Service() {
             shape = GradientDrawable.RECTANGLE
             cornerRadii = radii
             setColor(if (expanded) SIDEBAR_BG else HANDLE_BG)
-            setStroke(dp(1), if (expanded) Color.argb(190, 255, 61, 90) else Color.argb(210, 255, 154, 61))
+            setStroke(dp(1), if (expanded) Color.argb(195, 30, 230, 163) else Color.argb(205, 56, 189, 248))
         }
     }
 
@@ -260,14 +260,14 @@ class OverlayService : Service() {
         text = label
         setSingleLine(true)
         ellipsize = TextUtils.TruncateAt.END
-        setTextColor(if (danger) RED else Color.WHITE)
+        setTextColor(if (danger) RED else Color.parseColor("#ECF4F8"))
         setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10f))
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
         setPadding(dp(7), dp(6), dp(7), dp(6))
         background = roundedBg(
             CHIP_BG, 8,
-            if (danger) Color.argb(195, 255, 61, 90) else Color.argb(85, 155, 155, 168)
+            if (danger) Color.argb(195, 255, 107, 122) else Color.argb(115, 65, 102, 130)
         )
         setOnClickListener { onClick() }
     }
@@ -301,14 +301,14 @@ class OverlayService : Service() {
 
         val accentBar = View(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(dp(3), dp(46))
-            background = roundedBg(GOLD, 4)
+            background = roundedBg(GREEN, 4)
         }
         edgeAccentBar = accentBar
 
         val miniFps = TextView(ctx).apply {
             text = "⚡"
             gravity = Gravity.CENTER
-            setTextColor(GOLD)
+            setTextColor(GREEN)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(8.5f))
             typeface = Typeface.MONOSPACE
             setTypeface(typeface, Typeface.BOLD)
@@ -359,7 +359,7 @@ class OverlayService : Service() {
         // Kartu Telemetri Real-Time
         val telemetryCard = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(CARD_BG, 10, Color.argb(90, 255, 154, 61))
+            background = roundedBg(CARD_BG, 10, Color.argb(110, 56, 189, 248))
             setPadding(dp(8), dp(6), dp(8), dp(6))
         }
         val stats = TextView(ctx).apply {

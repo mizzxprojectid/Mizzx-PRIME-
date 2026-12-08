@@ -3,6 +3,7 @@ package com.example.prime
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
+import android.os.Process
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -24,28 +25,41 @@ import kotlin.random.Random
  */
 object SoundFx {
     private const val SR = 22050
-    private var pool: SoundPool? = null
+    @Volatile private var pool: SoundPool? = null
+    @Volatile private var initStarted = false
     private val ids = ConcurrentHashMap<String, Int>()
     private val ready = ConcurrentHashMap.newKeySet<Int>()
     @Volatile var muted = false
 
     fun init(ctx: Context) {
-        if (pool != null) return
-        val sp = SoundPool.Builder().setMaxStreams(4)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-            ).build()
-        sp.setOnLoadCompleteListener { _, id, status -> if (status == 0) ready.add(id) }
-        pool = sp
-        Thread {
-            load(ctx, "intro", buildIntro())
-            load(ctx, "tick", buildTick())
-            load(ctx, "ready", buildReady())
-            load(ctx, "launch", buildLaunch())
-            load(ctx, "prime", buildPrime())
-        }.start()
+        if (initStarted) return
+        synchronized(this) {
+            if (initStarted) return
+            initStarted = true
+        }
+        val appCtx = ctx.applicationContext
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            runCatching { Thread.sleep(600L) }
+            runCatching {
+                val sp = SoundPool.Builder().setMaxStreams(4)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+                    ).build()
+                sp.setOnLoadCompleteListener { _, id, status -> if (status == 0) ready.add(id) }
+                pool = sp
+                load(appCtx, sp, "tick") { buildTick() }
+                load(appCtx, sp, "ready") { buildReady() }
+                load(appCtx, sp, "launch") { buildLaunch() }
+                load(appCtx, sp, "prime") { buildPrime() }
+                load(appCtx, sp, "intro") { buildIntro() }
+            }
+        }, "SoundFx-Init").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     fun play(name: String) {
@@ -54,20 +68,23 @@ object SoundFx {
         if (id in ready) pool?.play(id, 1f, 1f, 1, 0, 1f)
     }
 
-    // ---------- penulis WAV ----------
-    private fun load(ctx: Context, name: String, pcm: ShortArray) {
+    // ---------- penulis WAV (pakai cache jika sudah ada) ----------
+    private fun load(ctx: Context, sp: SoundPool, name: String, synthesize: () -> ShortArray) {
         val f = File(ctx.cacheDir, "$name.wav")
-        FileOutputStream(f).use { o ->
-            val data = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            pcm.forEach { data.putShort(it) }
-            val h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
-            h.put("RIFF".toByteArray()); h.putInt(36 + pcm.size * 2); h.put("WAVE".toByteArray())
-            h.put("fmt ".toByteArray()); h.putInt(16); h.putShort(1); h.putShort(1)
-            h.putInt(SR); h.putInt(SR * 2); h.putShort(2); h.putShort(16)
-            h.put("data".toByteArray()); h.putInt(pcm.size * 2)
-            o.write(h.array()); o.write(data.array())
+        if (!f.exists() || f.length() <= 44L) {
+            val pcm = synthesize()
+            FileOutputStream(f).use { o ->
+                val data = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                pcm.forEach { data.putShort(it) }
+                val h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+                h.put("RIFF".toByteArray()); h.putInt(36 + pcm.size * 2); h.put("WAVE".toByteArray())
+                h.put("fmt ".toByteArray()); h.putInt(16); h.putShort(1); h.putShort(1)
+                h.putInt(SR); h.putInt(SR * 2); h.putShort(2); h.putShort(16)
+                h.put("data".toByteArray()); h.putInt(pcm.size * 2)
+                o.write(h.array()); o.write(data.array())
+            }
         }
-        ids[name] = pool!!.load(f.path, 1)
+        ids[name] = sp.load(f.path, 1)
     }
 
     // ---------- mini synthesizer ----------

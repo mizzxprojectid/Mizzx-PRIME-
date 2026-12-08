@@ -44,12 +44,26 @@ beforeEach(async () => {
   }
 });
 
-// --- Unauthenticated Access Denied ---
+// --- Unauthenticated Access Bounds ---
 
-test("Unauthenticated user cannot read or write stats, users, or scripts", async () => {
+test("Unauthenticated user can get stats/global counter (non-PII), but cannot list, write stats, or access users/subcollections", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("stats").doc("global").set({ total: 42 });
+  });
+
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  await assertFails(unauthDb.collection("stats").doc("global").get());
+  // Allowed: single-document get on non-PII aggregate counter
+  await assertSucceeds(unauthDb.collection("stats").doc("global").get());
+
+  // Denied: listing stats collection or mutating stats/global
+  await assertFails(unauthDb.collection("stats").get());
+  await assertFails(unauthDb.collection("stats").doc("global").set({ total: 1 }));
+  await assertFails(unauthDb.collection("stats").doc("global").update({ total: 43 }));
+  await assertFails(unauthDb.collection("stats").doc("global").delete());
+
+  // Denied: reading, listing, or writing any user profile or subcollection
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(unauthDb.collection("users").get());
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).collection("scripts").get()
   );
@@ -195,72 +209,23 @@ test("User profile partial update preserves createdAt, rejects immutable edits, 
   await assertFails(aliceDb.collection("users").get());
 });
 
-// --- Cloud Scripts CRUD, Isolation & Validation ---
+// --- Removed Scripts Subcollection Denied by Default-Deny ---
 
-test("Owner can list empty scripts subcollection, create, update, and delete valid CloudScript payloads", async () => {
+test("Removed scripts subcollection is denied even for the authenticated owner", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const scriptsCol = aliceDb
     .collection("users")
     .doc(ALICE_UID)
     .collection("scripts");
-
-  // Empty subcollection list query (must succeed without undefined property errors)
-  await assertSucceeds(scriptsCol.get());
-
-  const created = pastDate(10000);
-  // Mirror Kotlin create payload (no @DocumentId `id` field)
-  await assertSucceeds(
-    scriptsCol.doc("script_boost_fps_sh").set({
-      userId: ALICE_UID,
-      name: "Boost FPS",
-      fileName: "boost_fps.sh",
-      description: "Stabilkan frame rate",
-      category: "CUSTOM",
-      content: "#!/system/bin/sh\necho ok\n",
-      autoRunOnConnect: true,
-      runOrder: 0,
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-
-  // Partial update preserves immutable userId & createdAt
-  await assertSucceeds(
-    scriptsCol.doc("script_boost_fps_sh").update({
-      name: "Boost FPS v2",
-      description: "Diperbarui",
-      category: "SYSTEM",
-      content: "#!/system/bin/sh\necho v2\n",
-      autoRunOnConnect: false,
-      runOrder: 1,
-      updatedAt: pastDate(1000),
-    })
-  );
-
-  // List non-empty scripts succeeds
-  await assertSucceeds(scriptsCol.orderBy("updatedAt", "desc").get());
-
-  // Delete succeeds
-  await assertSucceeds(scriptsCol.doc("script_boost_fps_sh").delete());
-});
-
-test("CloudScript rejects invalid category, extra id field, spoofing, future timestamp, and cross-user access", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const now = pastDate();
 
-  const aliceCol = aliceDb
-    .collection("users")
-    .doc(ALICE_UID)
-    .collection("scripts");
-
-  // Reject extra @DocumentId `id` field
+  await assertFails(scriptsCol.get());
+  await assertFails(scriptsCol.doc("script_test").get());
   await assertFails(
-    aliceCol.doc("bad_id_field").set({
-      id: "bad_id_field",
+    scriptsCol.doc("script_test").set({
       userId: ALICE_UID,
-      name: "Bad",
-      fileName: "bad.sh",
+      name: "Test",
+      fileName: "test.sh",
       description: "",
       category: "CUSTOM",
       content: "echo hi",
@@ -270,79 +235,4 @@ test("CloudScript rejects invalid category, extra id field, spoofing, future tim
       updatedAt: now,
     })
   );
-
-  // Reject unknown category casing
-  await assertFails(
-    aliceCol.doc("bad_cat").set({
-      userId: ALICE_UID,
-      name: "Bad Cat",
-      fileName: "bad.sh",
-      description: "",
-      category: "custom",
-      content: "echo hi",
-      autoRunOnConnect: false,
-      runOrder: 0,
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-
-  // Reject userId spoofing
-  await assertFails(
-    aliceCol.doc("spoof").set({
-      userId: BOB_UID,
-      name: "Spoof",
-      fileName: "spoof.sh",
-      description: "",
-      category: "VVIP",
-      content: "echo hi",
-      autoRunOnConnect: false,
-      runOrder: 0,
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-
-  // Reject future updatedAt
-  await assertFails(
-    aliceCol.doc("future_ts").set({
-      userId: ALICE_UID,
-      name: "Future",
-      fileName: "future.sh",
-      description: "",
-      category: "PLUGIN",
-      content: "echo hi",
-      autoRunOnConnect: false,
-      runOrder: 0,
-      createdAt: now,
-      updatedAt: new Date(Date.now() + 60000),
-    })
-  );
-
-  // Seed one valid doc for Alice, then verify Bob cannot read/list/update/delete it
-  await assertSucceeds(
-    aliceCol.doc("alice_script").set({
-      userId: ALICE_UID,
-      name: "Alice Script",
-      fileName: "alice.sh",
-      description: "Private",
-      category: "VVIP",
-      content: "echo private",
-      autoRunOnConnect: false,
-      runOrder: 0,
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-
-  const bobRef = bobDb
-    .collection("users")
-    .doc(ALICE_UID)
-    .collection("scripts");
-  await assertFails(bobRef.get());
-  await assertFails(bobRef.doc("alice_script").get());
-  await assertFails(
-    bobRef.doc("alice_script").update({ name: "Hijacked", updatedAt: now })
-  );
-  await assertFails(bobRef.doc("alice_script").delete());
 });

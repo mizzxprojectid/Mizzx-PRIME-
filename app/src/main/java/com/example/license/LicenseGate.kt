@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,7 +54,9 @@ import com.example.gamespace.GameTurboService
 import com.example.gamespace.OverlayService
 import com.example.overlay.FpsOverlayService
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.PrimeBrandMark
 import com.example.ui.theme.ShellBridgeTheme
+import com.example.ui.theme.apexBackdrop
 
 /**
  * Membungkus konten aplikasi: konten hanya dirender bila lisensi valid.
@@ -108,7 +112,13 @@ fun LicenseScreen(
     var error by remember { mutableStateOf(initialError) }
     val deviceId = manager.deviceIdDisplay
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .apexBackdrop(darkTheme = true),
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -118,11 +128,10 @@ fun LicenseScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                imageVector = Icons.Filled.VpnKey,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(48.dp)
+            PrimeBrandMark(
+                modifier = Modifier.size(64.dp),
+                primaryColor = MaterialTheme.colorScheme.primary,
+                secondaryColor = MaterialTheme.colorScheme.secondary
             )
             Text(
                 text = "Aktivasi Lisensi",

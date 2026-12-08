@@ -60,11 +60,10 @@ object UserStats {
         return result
     }
 
-    /** Total pengguna terdaftar dari database bernama, atau null bila belum login/offline. */
+    /** Total pengguna terdaftar dari database bernama (dapat dibaca tanpa login), atau null bila offline. */
     suspend fun fetchTotal(context: Context): Long? {
         val app = context.applicationContext
         if (!isConfigured(app)) return null
-        if (Firebase.auth.currentUser?.uid.isNullOrBlank()) return null
 
         val path = "stats/global"
         return try {

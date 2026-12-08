@@ -1,0 +1,1348 @@
+package com.example.gamespace
+
+import android.content.pm.ApplicationInfo
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PhoneDisabled
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.ShellPackageLoader
+import com.example.ffsensi.model.FreeFirePackages
+import com.example.ui.theme.ApexEmerald
+import com.example.ui.theme.ApexEmeraldOn
+import com.example.ui.theme.DisplayFontFamily
+import com.example.ui.theme.ErrorDark
+import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.NeonAmber
+import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.PrimeCard
+import com.example.ui.theme.PrimeGold
+import com.example.ui.theme.PrimeOutline
+import com.example.ui.theme.PrimeOutlineSoft
+import com.example.ui.theme.PrimeSectionTitle
+import com.example.ui.theme.PrimeSurfaceHigh
+import com.example.ui.theme.PrimeSurfaceLow
+import com.example.ui.theme.PrimeSurfaceMid
+import com.example.ui.theme.TextPrimaryDark
+import com.example.ui.theme.TextSecondaryDark
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+private val CROSSHAIR_COLORS = mapOf(
+    "#00FF88" to Color(0xFF00FF88),
+    "#FF3B30" to Color(0xFFFF3B30),
+    "#00E5FF" to Color(0xFF00E5FF),
+    "#FFD60A" to Color(0xFFFFD60A)
+)
+
+@Composable
+fun GameTabContent(
+    games: List<GameItem>?,
+    telemetry: GameHardwareTelemetry?,
+    gameProfiles: Map<String, String>,
+    globalProfile: String,
+    pins: Set<String>,
+    lastPlayed: GameItem?,
+    onTogglePin: (String) -> Unit,
+    onQuickPlay: (GameItem) -> Unit,
+    onSelectGame: (GameItem) -> Unit
+) {
+    val tempC = telemetry?.batteryTempC ?: 0f
+    val tempAccent = when {
+        tempC >= 42f -> ErrorDark
+        tempC >= 38f -> NeonAmber
+        else -> NeonCyan
+    }
+    val battPct = telemetry?.batteryPercent ?: 100
+    val battAccent = if (battPct <= 20) ErrorDark else if (battPct <= 40) NeonAmber else ApexEmerald
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(236.dp),
+        modifier = Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PrimeStatTile(
+                    value = "${games?.size ?: 0}",
+                    label = "Game",
+                    icon = Icons.Filled.SportsEsports,
+                    accent = ApexEmerald,
+                    modifier = Modifier.weight(1f)
+                )
+                PrimeStatTile(
+                    value = telemetry?.let { "%.1f GB".format(it.availableRamMb / 1024f) } ?: "—",
+                    label = "RAM bebas",
+                    icon = Icons.Filled.Memory,
+                    accent = NeonCyan,
+                    modifier = Modifier.weight(1f)
+                )
+                PrimeStatTile(
+                    value = telemetry?.let { "${it.batteryPercent}%" } ?: "—",
+                    label = "Baterai",
+                    icon = Icons.Filled.BatteryChargingFull,
+                    accent = battAccent,
+                    modifier = Modifier.weight(1f)
+                )
+                PrimeStatTile(
+                    value = telemetry?.let { "%.1f°C".format(it.batteryTempC) } ?: "—",
+                    label = "Suhu",
+                    icon = Icons.Filled.Thermostat,
+                    accent = tempAccent,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        lastPlayed?.let { lp ->
+            val lpProfile = gameProfiles[lp.pkg] ?: globalProfile
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                PrimeCard(
+                    accent = ApexEmerald,
+                    shape = RoundedCornerShape(18.dp),
+                    showSubtleGrid = true,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        GameIcon(lp, 52.dp, accent = ApexEmerald)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "TERAKHIR DIMAINKAN",
+                                    fontFamily = MonoFontFamily,
+                                    color = ApexEmerald,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.9.sp
+                                )
+                                ProfileChip(lpProfile)
+                            }
+                            Text(
+                                text = lp.name,
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                color = TextPrimaryDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = { onQuickPlay(lp) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ApexEmerald,
+                                contentColor = ApexEmeraldOn
+                            ),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                            modifier = Modifier.testTag("game_prime_quick_play_button")
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Lanjutkan", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) { LiveMonitorCard() }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PrimeSectionTitle(title = "Pustaka Game", accent = ApexEmerald)
+                if (!games.isNullOrEmpty()) {
+                    Text(
+                        text = "${games.size} terdeteksi • ${pins.count { p -> games.any { it.pkg == p } }} pin",
+                        fontFamily = MonoFontFamily,
+                        color = TextSecondaryDark,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+
+        when {
+            games == null -> item(span = { GridItemSpan(maxLineSpan) }) {
+                PrimeCard(accent = NeonCyan, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 26.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            color = ApexEmerald,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text("Memindai game terpasang…", color = TextSecondaryDark, fontSize = 13.sp)
+                    }
+                }
+            }
+            games.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+                PrimeCard(
+                    accent = NeonCyan,
+                    shape = RoundedCornerShape(16.dp),
+                    showSubtleGrid = true,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 26.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = ApexEmerald.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, ApexEmerald.copy(alpha = 0.35f)),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.SportsEsports,
+                                    contentDescription = null,
+                                    tint = ApexEmerald,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Belum ada game terdeteksi",
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimaryDark,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "Hanya aplikasi game yang ditampilkan di sini. Pasang game lalu ketuk tombol segarkan di kanan atas.",
+                            color = TextSecondaryDark,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+            else -> items(
+                games.sortedWith(compareByDescending<GameItem> { it.pkg in pins }.thenBy { it.name.lowercase() }),
+                key = { it.pkg }
+            ) { game ->
+                GameCard(
+                    game = game,
+                    profile = gameProfiles[game.pkg] ?: globalProfile,
+                    pinned = game.pkg in pins,
+                    onPin = { onTogglePin(game.pkg) },
+                    onClick = { onSelectGame(game) }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ModeTabContent(
+    globalProfile: String,
+    onProfileChange: (String) -> Unit,
+    toggles: List<Boolean>,
+    onToggleChange: (Int, Boolean) -> Unit
+) {
+    val ctx = LocalContext.current
+    var whitelist by remember { mutableStateOf(PrimeStore.ramWhitelist(ctx)) }
+    var showWhitelistSheet by remember { mutableStateOf(false) }
+
+    val toggleMeta = remember {
+        listOf(
+            Icons.Filled.NotificationsOff to NeonCyan,
+            Icons.Filled.CleaningServices to ApexEmerald,
+            Icons.Filled.Brightness6 to NeonAmber,
+            Icons.Filled.PhoneDisabled to ErrorDark,
+            Icons.Filled.Speed to ApexEmerald,
+            Icons.Filled.Layers to NeonCyan
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 760.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item {
+            PrimeCard(
+                accent = primeProfileAccent(globalProfile),
+                shape = RoundedCornerShape(16.dp),
+                showSubtleGrid = true,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Tune,
+                                contentDescription = null,
+                                tint = primeProfileAccent(globalProfile),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Profil performa bawaan",
+                                fontFamily = DisplayFontFamily,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimaryDark
+                            )
+                        }
+                        ProfileChip(globalProfile, showIcon = true)
+                    }
+                    ProfilePicker(globalProfile, onProfileChange)
+                    Text(
+                        text = PROFILES[globalProfile] ?: "",
+                        color = TextSecondaryDark,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
+        item {
+            PrimeCard(
+                accent = NeonCyan,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "Otomatisasi saat game dibuka",
+                        fontFamily = DisplayFontFamily,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimaryDark,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                    TOGGLES.forEachIndexed { idx, label ->
+                        val (icon, tint) = toggleMeta.getOrElse(idx) { Icons.Filled.Tune to ApexEmerald }
+                        ConfigSwitch(
+                            label = label,
+                            checked = toggles[idx],
+                            onChange = { onToggleChange(idx, it) },
+                            icon = icon,
+                            iconTint = tint
+                        )
+                        if (idx < TOGGLES.size - 1) {
+                            HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            PrimeCard(
+                accent = PrimeGold,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = PrimeGold.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, PrimeGold.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Shield,
+                                contentDescription = null,
+                                tint = PrimeGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Whitelist RAM Boost",
+                                fontFamily = DisplayFontFamily,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimaryDark
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = PrimeGold.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = "${whitelist.size}",
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = PrimeGold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (whitelist.isEmpty()) {
+                                "Belum ada pengecualian. WhatsApp/Discord bisa ikut dihentikan saat RAM Boost."
+                            } else {
+                                "${whitelist.size} aplikasi dilindungi agar tetap aktif saat RAM Boost."
+                            },
+                            color = TextSecondaryDark,
+                            fontSize = 12.sp
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showWhitelistSheet = true },
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PrimeGold),
+                        border = BorderStroke(1.dp, PrimeGold.copy(alpha = 0.45f)),
+                        modifier = Modifier.testTag("game_prime_whitelist_button")
+                    ) {
+                        Text("Atur", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showWhitelistSheet) {
+        var installedApps by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+        LaunchedEffect(showWhitelistSheet) {
+            installedApps = withContext(Dispatchers.IO) {
+                val pm = ctx.packageManager
+                pm.getInstalledApplications(0)
+                    .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && it.packageName != ctx.packageName }
+                    .map {
+                        it.packageName to (runCatching { pm.getApplicationLabel(it).toString() }.getOrDefault(it.packageName))
+                    }
+                    .sortedBy { it.second.lowercase() }
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showWhitelistSheet = false },
+            containerColor = PrimeSurfaceMid,
+            contentColor = TextPrimaryDark
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Whitelist RAM Boost",
+                    fontFamily = DisplayFontFamily,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimaryDark
+                )
+                Text(
+                    text = "Centang aplikasi yang tidak boleh dihentikan saat RAM Boost.",
+                    color = TextSecondaryDark,
+                    fontSize = 12.sp
+                )
+                val list = installedApps
+                if (list == null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(color = ApexEmerald, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Memuat daftar aplikasi…", color = TextSecondaryDark, fontSize = 12.sp)
+                    }
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(list, key = { it.first }) { (pkg, label) ->
+                            val checked = whitelist.contains(pkg)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        whitelist = PrimeStore.setRamWhitelisted(ctx, pkg, !checked)
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        whitelist = PrimeStore.setRamWhitelisted(ctx, pkg, it)
+                                    },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = ApexEmerald,
+                                        checkmarkColor = ApexEmeraldOn,
+                                        uncheckedColor = PrimeOutline
+                                    )
+                                )
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .padding(start = 8.dp)
+                                ) {
+                                    Text(label, color = TextPrimaryDark, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(pkg, fontFamily = MonoFontFamily, color = TextSecondaryDark, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+                Button(
+                    onClick = { showWhitelistSheet = false },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ApexEmerald,
+                        contentColor = ApexEmeraldOn
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Selesai", fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun TweakTabContent(
+    games: List<GameItem>?,
+    lastPlayed: GameItem?
+) {
+    val ctx = LocalContext.current
+    val gameList = games.orEmpty()
+    var selectedPkg by remember(gameList.size, lastPlayed?.pkg) {
+        mutableStateOf(lastPlayed?.pkg ?: gameList.firstOrNull()?.pkg ?: "")
+    }
+    val activeGame = gameList.firstOrNull { it.pkg == selectedPkg } ?: gameList.firstOrNull()
+    val pkg = activeGame?.pkg.orEmpty()
+
+    var animScale by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.animScale(ctx, pkg) else "1.0") }
+    var hz by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.refreshRate(ctx, pkg) else "default") }
+    var dpiDp by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.dpiScale(ctx, pkg) else "default") }
+    var customDpiInput by remember(pkg) { mutableStateOf(if (dpiDp != "default") dpiDp else "") }
+    var bright by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.brightnessPercent(ctx, pkg) else -1) }
+    var dns by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.dnsPreset(ctx, pkg) else "default") }
+    var keepScreenOn by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.keepScreenOn(ctx, pkg) else false) }
+    var smoothUi by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.smoothUi(ctx, pkg) else false) }
+    var crosshair by remember { mutableStateOf(PrimeStore.loadCrosshairConfig(ctx)) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 760.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item {
+            PrimeCard(
+                accent = ApexEmerald,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Filled.SportsEsports, contentDescription = null, tint = ApexEmerald, modifier = Modifier.size(18.dp))
+                        Text("Target Game", fontFamily = DisplayFontFamily, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimaryDark)
+                    }
+                    if (gameList.isEmpty()) {
+                        Text("Belum ada game terdeteksi. Pasang game lalu segarkan di tab Game.", color = TextSecondaryDark, fontSize = 12.sp)
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(gameList, key = { it.pkg }) { g ->
+                                val sel = g.pkg == pkg
+                                Button(
+                                    onClick = { selectedPkg = g.pkg },
+                                    shape = RoundedCornerShape(11.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (sel) ApexEmerald else PrimeSurfaceLow,
+                                        contentColor = if (sel) ApexEmeraldOn else TextPrimaryDark
+                                    ),
+                                    border = BorderStroke(1.dp, if (sel) ApexEmerald else PrimeOutline.copy(alpha = 0.65f)),
+                                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp)
+                                ) {
+                                    Text(g.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                        }
+                        Text(
+                            text = "Pengaturan diterapkan otomatis ke ${activeGame?.name ?: "game"} saat Overlay & Shizuku aktif.",
+                            color = TextSecondaryDark,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        if (pkg.isNotEmpty()) {
+            item {
+                PrimeCard(
+                    accent = NeonCyan,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Filled.TouchApp, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
+                            Text("Layar & Sentuhan", fontFamily = DisplayFontFamily, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimaryDark)
+                        }
+
+                        Text("Skala animasi", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextPrimaryDark)
+                        OptionChipRow(
+                            options = listOf("0.0" to "0x (Mati)", "0.5" to "0.5x", "0.75" to "0.75x", "1.0" to "1x"),
+                            selected = animScale,
+                            onSelect = { animScale = it; PrimeStore.setAnimScale(ctx, pkg, it) }
+                        )
+
+                        HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                        Text("Refresh rate layar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextPrimaryDark)
+                        OptionChipRow(
+                            options = listOf("default" to "Default", "60" to "60Hz", "90" to "90Hz", "120" to "120Hz"),
+                            selected = hz,
+                            onSelect = { hz = it; PrimeStore.setRefreshRate(ctx, pkg, it) },
+                            accent = NeonCyan,
+                            onAccent = Color(0xFF002436)
+                        )
+
+                        HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                        ConfigSwitch(
+                            label = "Smooth UI",
+                            subtitle = "Refresh rate tertinggi + kurangi blur sistem saat game dibuka. Dipulihkan otomatis saat keluar.",
+                            checked = smoothUi,
+                            onChange = {
+                                smoothUi = it
+                                PrimeStore.setSmoothUi(ctx, pkg, it)
+                            },
+                            icon = Icons.Filled.Speed,
+                            iconTint = ApexEmerald
+                        )
+
+                        HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("DPI Licin (Smallest Width)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextPrimaryDark)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = ApexEmerald.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = if (dpiDp == "default") "DEFAULT" else "${dpiDp}DP",
+                                    fontFamily = MonoFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ApexEmerald,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        OptionChipRow(
+                            options = listOf("default" to "Default", "500" to "500dp", "600" to "600dp", "720" to "720dp"),
+                            selected = dpiDp,
+                            onSelect = {
+                                dpiDp = it
+                                customDpiInput = if (it == "default") "" else it
+                                PrimeStore.setDpiScale(ctx, pkg, it)
+                            }
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = customDpiInput,
+                                onValueChange = { txt -> customDpiInput = txt.filter { it.isDigit() }.take(4) },
+                                placeholder = { Text("Custom dp (320–1200)", fontSize = 12.sp, color = TextSecondaryDark) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = RoundedCornerShape(11.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = ApexEmerald,
+                                    unfocusedBorderColor = PrimeOutline,
+                                    focusedTextColor = TextPrimaryDark,
+                                    unfocusedTextColor = TextPrimaryDark,
+                                    cursorColor = ApexEmerald,
+                                    focusedContainerColor = PrimeSurfaceLow,
+                                    unfocusedContainerColor = PrimeSurfaceLow
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = {
+                                    val v = customDpiInput.toIntOrNull()
+                                    if (v != null && v in 320..1200) {
+                                        dpiDp = v.toString()
+                                        PrimeStore.setDpiScale(ctx, pkg, dpiDp)
+                                        Toast.makeText(ctx, "DPI custom ${dpiDp}dp disimpan", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(ctx, "Masukkan angka 320 sampai 1200", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ApexEmerald,
+                                    contentColor = ApexEmeraldOn
+                                ),
+                                shape = RoundedCornerShape(11.dp),
+                                modifier = Modifier.height(50.dp)
+                            ) {
+                                Text("Simpan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                        Text(
+                            text = "Membuat aim lebih responsif tanpa menurunkan grafik (otomatis reset saat keluar Overlay).",
+                            color = TextSecondaryDark,
+                            fontSize = 11.sp
+                        )
+
+                        HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                        Text("Kunci kecerahan layar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextPrimaryDark)
+                        OptionChipRow(
+                            options = listOf("-1" to "Default", "50" to "50%", "75" to "75%", "100" to "100%"),
+                            selected = bright.toString(),
+                            onSelect = {
+                                val v = it.toIntOrNull() ?: -1
+                                bright = v
+                                PrimeStore.setBrightnessPercent(ctx, pkg, v)
+                            },
+                            accent = NeonAmber,
+                            onAccent = Color(0xFF2B1900)
+                        )
+
+                        HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                        ConfigSwitch(
+                            label = "Anti-Redup Layar (Keep Screen On)",
+                            subtitle = "Layar tetap menyala selama berada di lobi atau pertandingan.",
+                            checked = keepScreenOn,
+                            onChange = {
+                                keepScreenOn = it
+                                PrimeStore.setKeepScreenOn(ctx, pkg, it)
+                            },
+                            icon = Icons.Filled.Visibility,
+                            iconTint = NeonAmber
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            PrimeCard(
+                accent = PrimeGold,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Filled.Wifi, contentDescription = null, tint = PrimeGold, modifier = Modifier.size(18.dp))
+                        Text("Jaringan & Bidikan", fontFamily = DisplayFontFamily, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimaryDark)
+                    }
+
+                    if (pkg.isNotEmpty()) {
+                        Text("Private DNS Gaming", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = TextPrimaryDark)
+                        OptionChipRow(
+                            options = listOf("default" to "Default", "cloudflare" to "1.1.1.1", "google" to "Google"),
+                            selected = dns,
+                            onSelect = { dns = it; PrimeStore.setDnsPreset(ctx, pkg, it) },
+                            accent = NeonCyan,
+                            onAccent = Color(0xFF002436)
+                        )
+                        HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                    }
+
+                    ConfigSwitch(
+                        label = "Crosshair (Titik Bidik)",
+                        subtitle = "Tampilkan bidikan presisi di tengah layar selama Overlay aktif.",
+                        checked = crosshair.enabled,
+                        onChange = {
+                            crosshair = crosshair.copy(enabled = it)
+                            PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                        },
+                        icon = Icons.Filled.CenterFocusStrong,
+                        iconTint = ApexEmerald
+                    )
+                    if (crosshair.enabled) {
+                        OptionChipRow(
+                            options = listOf("0" to "Titik", "1" to "Plus (+)", "2" to "Lingkar"),
+                            selected = crosshair.style.toString(),
+                            onSelect = {
+                                crosshair = crosshair.copy(style = it.toIntOrNull() ?: 1)
+                                PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                            }
+                        )
+                        OptionChipRow(
+                            options = listOf(
+                                "#00FF88" to "Hijau",
+                                "#FF3B30" to "Merah",
+                                "#00E5FF" to "Cyan",
+                                "#FFD60A" to "Kuning"
+                            ),
+                            selected = crosshair.colorHex,
+                            onSelect = {
+                                crosshair = crosshair.copy(colorHex = it)
+                                PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                            },
+                            colorDots = CROSSHAIR_COLORS
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HistoryTabContent(sessions: List<SessionRecord>, onClearHistory: () -> Unit) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 760.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item { WeeklyStatsRow(PrimeStore.weeklyStats(sessions)) }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PrimeSectionTitle(title = "Riwayat Sesi", accent = NeonCyan)
+                if (sessions.isNotEmpty()) {
+                    TextButton(
+                        onClick = onClearHistory,
+                        colors = ButtonDefaults.textButtonColors(contentColor = ErrorDark)
+                    ) {
+                        Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Hapus riwayat", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        if (sessions.isEmpty()) {
+            item {
+                PrimeCard(
+                    accent = NeonCyan,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = NeonCyan.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.35f)),
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.History, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                        Text("Belum ada sesi tercatat", fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, color = TextPrimaryDark, fontSize = 14.sp)
+                        Text(
+                            text = "Buka game dari tab Game dengan “Main sekarang”, maka durasi, FPS rata-rata, dan suhu puncak akan tercatat otomatis di sini.",
+                            color = TextSecondaryDark,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        } else {
+            items(sessions) { s ->
+                val dateStr = SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(s.timestamp))
+                val pAccent = primeProfileAccent(s.profile)
+                PrimeCard(
+                    accent = pAccent,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = s.gameName,
+                                    fontFamily = DisplayFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = TextPrimaryDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                ProfileChip(s.profile)
+                            }
+                            Text(dateStr, fontFamily = MonoFontFamily, color = TextSecondaryDark, fontSize = 11.sp)
+                        }
+                        if (s.durationSec > 0) {
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "${s.durationSec / 60}m ${s.durationSec % 60}d",
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = ApexEmerald
+                                )
+                                if (s.avgFps > 0) {
+                                    Text(
+                                        text = "${s.avgFps} FPS • ${s.maxTemp}°C",
+                                        fontFamily = MonoFontFamily,
+                                        color = TextSecondaryDark,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun OverlayTabContent(config: OverlayConfig, onChange: (OverlayConfig) -> Unit) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 760.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item { OverlayLivePreviewBar(config) }
+
+        item {
+            PrimeCard(
+                accent = ApexEmerald,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(
+                        text = "Metrik yang ditampilkan",
+                        fontFamily = DisplayFontFamily,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimaryDark,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                    ConfigSwitch("FPS", config.showFps, { onChange(config.copy(showFps = it)) }, icon = Icons.Filled.Speed, iconTint = ApexEmerald)
+                    HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                    ConfigSwitch("CPU", config.showCpu, { onChange(config.copy(showCpu = it)) }, icon = Icons.Filled.Memory, iconTint = NeonCyan)
+                    HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                    ConfigSwitch("GPU", config.showGpu, { onChange(config.copy(showGpu = it)) }, icon = Icons.Filled.Layers, iconTint = NeonCyan)
+                    HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                    ConfigSwitch("RAM tersedia", config.showRam, { onChange(config.copy(showRam = it)) }, icon = Icons.Filled.Memory, iconTint = ApexEmerald)
+                    HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                    ConfigSwitch("Suhu baterai", config.showTemp, { onChange(config.copy(showTemp = it)) }, icon = Icons.Filled.Thermostat, iconTint = NeonAmber)
+                    HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                    ConfigSwitch("Baterai", config.showBattery, { onChange(config.copy(showBattery = it)) }, icon = Icons.Filled.BatteryChargingFull, iconTint = ApexEmerald)
+                }
+            }
+        }
+
+        item {
+            PrimeCard(
+                accent = NeonCyan,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Tampilan HUD", fontFamily = DisplayFontFamily, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextPrimaryDark)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Ukuran teks", color = TextSecondaryDark, fontSize = 13.sp)
+                        Text("${config.textSizeSp} sp", fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold, color = ApexEmerald, fontSize = 13.sp)
+                    }
+                    Slider(
+                        value = config.textSizeSp.toFloat(),
+                        onValueChange = { onChange(config.copy(textSizeSp = it.roundToInt())) },
+                        valueRange = 9f..16f,
+                        steps = 6,
+                        colors = primeSliderColors(ApexEmerald)
+                    )
+                    HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Kepekatan latar", color = TextSecondaryDark, fontSize = 13.sp)
+                        Text("${config.opacityPercent}%", fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold, color = NeonCyan, fontSize = 13.sp)
+                    }
+                    Slider(
+                        value = config.opacityPercent.toFloat(),
+                        onValueChange = { onChange(config.copy(opacityPercent = it.roundToInt())) },
+                        valueRange = 40f..100f,
+                        colors = primeSliderColors(NeonCyan)
+                    )
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Perubahan otomatis diterapkan ke overlay yang sedang berjalan (maks. 2 detik). Peringatan suhu ≥ 42°C, baterai ≤ 15%, dan FPS rendah tetap aktif.",
+                color = TextSecondaryDark,
+                fontSize = 11.5.sp
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GameDetailBottomSheet(
+    game: GameItem,
+    profile: String,
+    sensiVersion: Int,
+    onDismiss: () -> Unit,
+    onUpdateProfile: (String) -> Unit,
+    onOpenSensi: () -> Unit,
+    onPlayNow: () -> Unit
+) {
+    var selectedProfile by remember(game.pkg) { mutableStateOf(profile) }
+    val ctx = LocalContext.current
+    var script by remember(game.pkg) { mutableStateOf(PrimeStore.gameScript(ctx, game.pkg)) }
+    val isFreeFire = game.pkg == FreeFirePackages.FREE_FIRE || game.pkg == FreeFirePackages.FREE_FIRE_MAX
+    val savedSensi = remember(game.pkg, sensiVersion) { PrimeStore.loadSensi(ctx, game.pkg) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val result = ShellPackageLoader.loadFromUris(ctx.contentResolver, listOf(uri))
+            val first = result.candidates.firstOrNull()
+            if (first != null) {
+                PrimeStore.setGameScript(ctx, game.pkg, first.fileName, first.content)
+                script = PrimeStore.gameScript(ctx, game.pkg)
+            } else {
+                Toast.makeText(ctx, result.errorMessage ?: "Skrip .sh tidak valid.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = PrimeSurfaceMid,
+        contentColor = TextPrimaryDark
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                GameIcon(game, 54.dp, accent = primeProfileAccent(selectedProfile))
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = game.name,
+                        fontFamily = DisplayFontFamily,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimaryDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = game.pkg,
+                        fontFamily = MonoFontFamily,
+                        color = TextSecondaryDark,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                ProfileChip(selectedProfile, showIcon = true)
+            }
+
+            Text("Profil performa game", fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = TextPrimaryDark)
+            ProfilePicker(selectedProfile) { p ->
+                selectedProfile = p
+                onUpdateProfile(p)
+            }
+            Text(PROFILES[selectedProfile] ?: "", color = TextSecondaryDark, fontSize = 12.sp)
+
+            HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Icon(Icons.Filled.Code, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(17.dp))
+                Text("Skrip otomatis (.sh)", fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = TextPrimaryDark)
+            }
+            Text(
+                text = script?.let { "Terpasang: ${it.name}. Dijalankan sebelum game dibuka." }
+                    ?: "Belum ada. Skrip dijalankan otomatis tiap kali game dibuka dari sini.",
+                color = TextSecondaryDark,
+                fontSize = 12.sp
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { picker.launch(arrayOf("*/*")) },
+                    shape = RoundedCornerShape(11.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = NeonCyan),
+                    border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f))
+                ) {
+                    Text(if (script == null) "Pilih .sh" else "Ganti .sh", fontWeight = FontWeight.SemiBold)
+                }
+                if (script != null) {
+                    OutlinedButton(
+                        onClick = { PrimeStore.clearGameScript(ctx, game.pkg); script = null },
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorDark),
+                        border = BorderStroke(1.dp, ErrorDark.copy(alpha = 0.45f))
+                    ) {
+                        Text("Hapus", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            if (isFreeFire) {
+                HorizontalDivider(color = PrimeOutlineSoft, thickness = 1.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Icon(Icons.Filled.CenterFocusStrong, contentDescription = null, tint = PrimeGold, modifier = Modifier.size(17.dp))
+                    Text("Sensitivitas Free Fire", fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = TextPrimaryDark)
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = PrimeSurfaceLow,
+                    border = BorderStroke(1.dp, PrimeOutline.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = savedSensi?.let {
+                            "Umum ${it.generalSensi} • Red Dot ${it.redDotSensi} • 2x ${it.scope2xSensi} • 4x ${it.scope4xSensi} • AWM ${it.awmSensi} • DPI ${it.dpiRecommendation}"
+                        } ?: "Kalibrasi singkat untuk mendapatkan rekomendasi sensitivitas sesuai gaya sentuhanmu.",
+                        fontFamily = if (savedSensi != null) MonoFontFamily else null,
+                        color = if (savedSensi != null) PrimeGold else TextSecondaryDark,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+                OutlinedButton(
+                    onClick = onOpenSensi,
+                    shape = RoundedCornerShape(11.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PrimeGold),
+                    border = BorderStroke(1.dp, PrimeGold.copy(alpha = 0.45f))
+                ) {
+                    Text(if (savedSensi == null) "Kalibrasi sensitivitas" else "Kalibrasi ulang", fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimaryDark),
+                    border = BorderStroke(1.dp, PrimeOutline),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Tutup", fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = onPlayNow,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ApexEmerald,
+                        contentColor = ApexEmeraldOn
+                    ),
+                    modifier = Modifier
+                        .weight(2f)
+                        .height(48.dp)
+                        .testTag("game_prime_play_now_button")
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Main sekarang", fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}

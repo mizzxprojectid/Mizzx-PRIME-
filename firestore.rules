@@ -51,44 +51,12 @@ service cloud.firestore {
              data.lastSeen <= request.time;
     }
 
-    function isValidScriptCategory(cat) {
-      return cat in ['PACKAGES', 'SYSTEM', 'CUSTOM', 'VVIP', 'PLUGIN'];
-    }
-
-    function isValidCloudScript(data) {
-      return data.userId is string &&
-             data.userId.size() >= 1 &&
-             data.userId.size() <= 128 &&
-             data.userId == request.auth.uid &&
-             data.name is string &&
-             data.name.size() >= 1 &&
-             data.name.size() <= 120 &&
-             data.fileName is string &&
-             data.fileName.size() >= 1 &&
-             data.fileName.size() <= 120 &&
-             data.description is string &&
-             data.description.size() <= 500 &&
-             data.category is string &&
-             data.category.size() >= 1 &&
-             data.category.size() <= 20 &&
-             isValidScriptCategory(data.category) &&
-             data.content is string &&
-             data.content.size() >= 1 &&
-             data.content.size() <= 200000 &&
-             data.autoRunOnConnect is bool &&
-             data.runOrder is int &&
-             data.runOrder >= 0 &&
-             data.runOrder <= 10000 &&
-             data.createdAt is timestamp &&
-             data.createdAt <= request.time &&
-             data.updatedAt is timestamp &&
-             data.updatedAt <= request.time;
-    }
-
-    // Aggregate registered users counter: readable by signed-in users;
-    // atomically created/incremented by +1 only alongside a brand-new /users/{uid} doc.
+    // Aggregate registered users counter (singleton, non-PII integer only):
+    // single-document get is publicly readable without Google Sign-In;
+    // list is denied; create/update strictly require sign-in and an atomic +1
+    // alongside a brand-new /users/{uid} document.
     match /stats/global {
-      allow get: if isSignedIn();
+      allow get: if true;
       allow list: if false;
       allow create: if isSignedIn() &&
                        isValidGlobalStats(incoming()) &&
@@ -106,7 +74,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Per-user private profile & registration record
+    // Per-user private profile & registration record (user info only)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -124,39 +92,6 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'appVersion', 'sdk', 'lastSeen']);
       allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
-
-      // Per-user cloud-backed shell scripts & modules
-      match /scripts/{scriptId} {
-        allow get: if isSignedIn() && isValidId(userId) && isValidId(scriptId) && isOwner(userId);
-        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
-        allow create: if isSignedIn() &&
-                         isValidId(userId) &&
-                         isValidId(scriptId) &&
-                         isOwner(userId) &&
-                         isValidCloudScript(incoming()) &&
-                         incoming().keys().hasAll([
-                           'userId', 'name', 'fileName', 'description',
-                           'category', 'content', 'autoRunOnConnect',
-                           'runOrder', 'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'name', 'fileName', 'description',
-                           'category', 'content', 'autoRunOnConnect',
-                           'runOrder', 'createdAt', 'updatedAt'
-                         ]);
-        allow update: if isSignedIn() &&
-                         isValidId(userId) &&
-                         isValidId(scriptId) &&
-                         isOwner(userId) &&
-                         isValidCloudScript(incoming()) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'name', 'fileName', 'description', 'category',
-                           'content', 'autoRunOnConnect', 'runOrder', 'updatedAt'
-                         ]);
-        allow delete: if isSignedIn() && isValidId(userId) && isValidId(scriptId) && isOwner(userId);
-      }
     }
   }
 }

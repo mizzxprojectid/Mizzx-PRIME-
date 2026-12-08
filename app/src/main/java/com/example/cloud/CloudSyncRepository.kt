@@ -3,8 +3,6 @@ package com.example.cloud
 import android.content.Context
 import androidx.annotation.Keep
 import com.example.R
-import com.example.data.ScriptCategory
-import com.example.data.ShellScriptEntity
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -14,7 +12,6 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.ServerTimestamp
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
@@ -25,26 +22,21 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
-import java.security.MessageDigest
 
+/**
+ * Info profil pengguna yang tersimpan di `/users/{userId}` untuk pencatatan statistik komunitas.
+ */
 @Keep
 @IgnoreExtraProperties
-data class CloudScript(
+data class UserInfoProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
-    val name: String = "",
-    val fileName: String = "",
-    val description: String = "",
-    val category: String = ScriptCategory.CUSTOM.name,
-    val content: String = "",
-    val autoRunOnConnect: Boolean = false,
-    val runOrder: Long = 0L,
+    val displayName: String? = null,
+    val appVersion: String = "",
+    val sdk: Int = 0,
     @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-) {
-    fun toScriptCategory(): ScriptCategory =
-        ScriptCategory.entries.firstOrNull { it.name == category } ?: ScriptCategory.CUSTOM
-}
+    @ServerTimestamp val lastSeen: Timestamp? = null
+)
 
 class CloudSyncRepository(
     private val db: FirebaseFirestore,
@@ -60,8 +52,11 @@ class CloudSyncRepository(
         auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Pengguna harus masuk dengan Google terlebih dahulu.")
 
+    /**
+     * Mengamati total pengguna komunitas dari dokumen singleton non-PII `stats/global`.
+     * Dapat dibaca langsung tanpa login Google sesuai aturan Firestore (`allow get: if true`).
+     */
     fun observeGlobalUserCount(): Flow<Long> = flow {
-        val uid = requireUserId()
         val path = "stats/global"
         emitAll(
             db.collection("stats").document("global")
@@ -73,7 +68,7 @@ class CloudSyncRepository(
                     val firestoreError = unwrapFirestoreError(error)
                     if (firestoreError == null && error is CancellationException) throw error
                     val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
+                    if (toLog != null) {
                         handleFirestoreError(toLog, OperationType.GET, path)
                     }
                     throw error
@@ -81,26 +76,29 @@ class CloudSyncRepository(
         )
     }
 
-    fun observeCloudScripts(userId: String): Flow<List<CloudScript>> = flow {
+    fun observeUserProfile(userId: String): Flow<UserInfoProfile?> = flow {
         val uid = requireUserId()
         check(uid == userId) { "Sesi akun berubah; menolak akses lintas pengguna." }
-        val path = "users/$userId/scripts"
+        val path = "users/$userId"
         emitAll(
-            db.collection("users").document(userId).collection("scripts")
-                .orderBy("updatedAt", Query.Direction.DESCENDING)
+            db.collection("users").document(userId)
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(
-                        CloudScript::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+                    if (snapshot.exists()) {
+                        snapshot.toObject(
+                            UserInfoProfile::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    } else {
+                        null
+                    }
                 }
                 .catch { error ->
                     val firestoreError = unwrapFirestoreError(error)
                     if (firestoreError == null && error is CancellationException) throw error
                     val toLog = firestoreError ?: (error as? Exception)
                     if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.LIST, path)
+                        handleFirestoreError(toLog, OperationType.GET, path)
                     }
                     throw error
                 }
@@ -157,107 +155,6 @@ class CloudSyncRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
-        }
-    }
-
-    suspend fun backupScripts(userId: String, scripts: List<ShellScriptEntity>): Result<Int> {
-        val basePath = "users/$userId/scripts"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Sesi akun berubah." }
-            if (scripts.isEmpty()) return Result.success(0)
-
-            val colRef = db.collection("users").document(userId).collection("scripts")
-            val existingIds = colRef.get().await().documents.map { it.id }.toSet()
-
-            var uploaded = 0
-            for (script in scripts) {
-                val safeContent = script.content.take(MAX_CONTENT_LENGTH)
-                if (safeContent.isEmpty()) continue
-
-                val safeName = script.name.trim().ifEmpty { script.fileName.trim() }.ifEmpty { "Skrip" }.take(120)
-                val safeFileName = script.fileName.trim().ifEmpty { "script.sh" }.take(120)
-                val safeDescription = script.description.trim().take(500)
-                val safeCategory = script.category.name
-                val safeRunOrder = script.runOrder.coerceIn(0, 10000)
-
-                val docId = toSafeCloudDocId(safeFileName)
-                val docRef = colRef.document(docId)
-
-                if (docId in existingIds) {
-                    val updatePayload = mapOf<String, Any>(
-                        "name" to safeName,
-                        "fileName" to safeFileName,
-                        "description" to safeDescription,
-                        "category" to safeCategory,
-                        "content" to safeContent,
-                        "autoRunOnConnect" to script.autoRunOnConnect,
-                        "runOrder" to safeRunOrder,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                    docRef.update(updatePayload).await()
-                } else {
-                    val createPayload = mapOf<String, Any>(
-                        "userId" to uid,
-                        "name" to safeName,
-                        "fileName" to safeFileName,
-                        "description" to safeDescription,
-                        "category" to safeCategory,
-                        "content" to safeContent,
-                        "autoRunOnConnect" to script.autoRunOnConnect,
-                        "runOrder" to safeRunOrder,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                    docRef.set(createPayload).await()
-                }
-                uploaded++
-            }
-            Result.success(uploaded)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, basePath)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun deleteCloudScript(userId: String, scriptId: String): Result<Unit> {
-        val docPath = "users/$userId/scripts/$scriptId"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Sesi akun berubah." }
-            require(scriptId.isNotBlank() && SAFE_ID_REGEX.matches(scriptId)) {
-                "ID skrip tidak valid."
-            }
-            db.collection("users").document(userId)
-                .collection("scripts").document(scriptId)
-                .delete()
-                .await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docPath)
-            Result.failure(e)
-        }
-    }
-
-    companion object {
-        private const val MAX_CONTENT_LENGTH = 200_000
-        private val SAFE_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
-
-        fun toSafeCloudDocId(fileName: String): String {
-            val slug = fileName.lowercase()
-                .replace(Regex("[^a-z0-9_\\-]"), "_")
-                .trim('_')
-                .ifEmpty { "script" }
-                .take(48)
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(fileName.toByteArray(Charsets.UTF_8))
-                .take(6)
-                .joinToString("") { "%02x".format(it) }
-            return "scr_${slug}_$digest"
         }
     }
 }

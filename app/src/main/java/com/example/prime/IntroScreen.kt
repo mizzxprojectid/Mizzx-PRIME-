@@ -84,7 +84,7 @@ fun IntroScreen(onDone: () -> Unit) {
 
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.radialGradient(listOf(Color(0xFF2C0B12), Color(0xFF030102))))
+            .background(Brush.radialGradient(listOf(Color(0xFF0D322E), Color(0xFF04080C))))
             .pointerInput(Unit) { detectTapGestures { finish() } },
         contentAlignment = Alignment.Center
     ) {
@@ -106,7 +106,7 @@ fun IntroScreen(onDone: () -> Unit) {
                     translationY = (1f - a) * 16.dp.toPx()
                 },
                 style = TextStyle(
-                    brush = Brush.linearGradient(listOf(Color.White, Color(0xFFFF6A4D))),
+                    brush = Brush.linearGradient(listOf(Color.White, Color(0xFF1EE6A3), Color(0xFF38BDF8))),
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Black,
                     fontStyle = FontStyle.Italic,

@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Terminal
@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +51,9 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
+import com.example.ui.theme.PrimeBrandMark
 import com.example.ui.theme.PrimeCard
+import com.example.ui.theme.apexBackdrop
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -278,41 +281,39 @@ fun AuthScreen(
 ) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    Box(
+    Surface(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .safeDrawingPadding()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
+            .apexBackdrop(darkTheme = true),
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
         PrimeCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 440.dp),
-            accent = MaterialTheme.colorScheme.primary
+            accent = MaterialTheme.colorScheme.primary,
+            showSubtleGrid = true
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp),
+                    .padding(26.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(64.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.Terminal,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
-                }
+                PrimeBrandMark(
+                    modifier = Modifier.size(72.dp),
+                    primaryColor = MaterialTheme.colorScheme.primary,
+                    secondaryColor = MaterialTheme.colorScheme.secondary
+                )
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -332,7 +333,7 @@ fun AuthScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Masuk dengan akun Google untuk menyinkronkan module/skrip ke cloud Firebase dan mencatat statistik komunitas secara aman.",
+                        text = "Masuk dengan akun Google untuk mencatat info pengguna dan menampilkan statistik komunitas Mizzx PRIME+ di Firebase. Semua module & skrip tetap tersimpan lokal di perangkat.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -353,13 +354,13 @@ fun AuthScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.CloudDone,
+                                imageVector = Icons.Filled.Groups,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Cadangkan & pulihkan skrip lintas perangkat",
+                                text = "Info pengguna & total komunitas real-time",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -374,7 +375,7 @@ fun AuthScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Data terisolasi pribadi per akun UID",
+                                text = "Tanpa sinkronisasi skrip — data pribadi aman per UID",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -421,6 +422,7 @@ fun AuthScreen(
                     onAuthError = { msg -> errorMessage = msg }
                 )
             }
+        }
         }
     }
 }

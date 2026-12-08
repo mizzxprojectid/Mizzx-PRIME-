@@ -31,9 +31,6 @@ data object TerminalRoute
 data object FeatureRoute
 
 @Serializable
-data object GameSpaceRoute
-
-@Serializable
 data object HistoryRoute
 
 @Serializable
@@ -64,35 +61,35 @@ enum class TopLevelDestination(
     ),
     FEATURE(
         route = FeatureRoute,
-        label = "Feature",
+        label = "Fitur",
         selectedIcon = Icons.Filled.SportsEsports,
         unselectedIcon = Icons.Outlined.SportsEsports,
         testTag = "nav_feature"
     ),
     TERMINAL(
         route = TerminalRoute,
-        label = "Terminal",
+        label = "Shell",
         selectedIcon = Icons.Filled.Terminal,
         unselectedIcon = Icons.Outlined.Terminal,
         testTag = "nav_terminal"
     ),
     SCRIPTS(
         route = ScriptsRoute,
-        label = "Module",
+        label = "Modul",
         selectedIcon = Icons.Filled.Extension,
         unselectedIcon = Icons.Outlined.Extension,
         testTag = "nav_scripts"
     ),
     OPTIMIZER(
         route = OptimizerRoute,
-        label = "Optimizer",
+        label = "Boost",
         selectedIcon = Icons.Filled.RocketLaunch,
         unselectedIcon = Icons.Outlined.RocketLaunch,
         testTag = "nav_optimizer"
     ),
     SETTINGS(
         route = SettingsRoute,
-        label = "Settings",
+        label = "Atur",
         selectedIcon = Icons.Filled.Settings,
         unselectedIcon = Icons.Outlined.Settings,
         testTag = "nav_settings"

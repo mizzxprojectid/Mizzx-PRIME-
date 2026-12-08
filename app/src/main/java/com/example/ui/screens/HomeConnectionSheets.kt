@@ -7,7 +7,9 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -62,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +85,7 @@ import com.example.adb.DiscoveredAdbService
 import com.example.shizuku.ShizukuStatus
 import com.example.ui.PairingUiState
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.PrimeCard
 import java.io.File
 
 @Composable
@@ -104,53 +108,49 @@ fun DeviceInformationCard(
             "-"
         }
     }
-    val kernelVersion = remember { readShortKernelVersion() }
+    var kernelVersion by remember {
+        mutableStateOf(
+            System.getProperty("os.version")?.substringBefore("-")?.ifBlank { "-" } ?: "-"
+        )
+    }
+    LaunchedEffect(Unit) {
+        val resolved = withContext(Dispatchers.IO) { readShortKernelVersion() }
+        if (resolved.isNotBlank()) kernelVersion = resolved
+    }
     val primaryAbi = remember { Build.SUPPORTED_ABIS.firstOrNull() ?: "-" }
     val buildDisplay = remember { Build.DISPLAY.takeIf { it.isNotBlank() } ?: "-" }
 
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+    PrimeCard(
+        accent = MaterialTheme.colorScheme.secondary,
         modifier = modifier
             .fillMaxWidth()
             .testTag("device_info_card")
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "Informasi Perangkat",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 DeviceInfoCell(label = "Perangkat", value = deviceName, modifier = Modifier.weight(1f))
-                DeviceInfoCell(label = "Versi Android", value = androidVersion, modifier = Modifier.weight(1f))
+                DeviceInfoCell(label = "Android", value = androidVersion, modifier = Modifier.weight(1f))
             }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 DeviceInfoCell(label = "Patch Keamanan", value = securityPatch, modifier = Modifier.weight(1f))
-                DeviceInfoCell(label = "Kernel", value = kernelVersion, modifier = Modifier.weight(1f))
+                DeviceInfoCell(label = "Kernel", value = kernelVersion, isMono = true, modifier = Modifier.weight(1f))
             }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                DeviceInfoCell(label = "ABI yang Didukung", value = primaryAbi, modifier = Modifier.weight(1f))
+                DeviceInfoCell(label = "ABI", value = primaryAbi, isMono = true, modifier = Modifier.weight(1f))
                 DeviceInfoCell(
                     label = if (keyFingerprint == null) "Build" else "Kunci RSA ADB",
                     value = keyFingerprint?.take(14)?.plus("…") ?: buildDisplay,
@@ -169,28 +169,37 @@ private fun DeviceInfoCell(
     modifier: Modifier = Modifier,
     isMono: Boolean = false
 ) {
-    Column(
+    Surface(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.8f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = if (isMono) {
-                MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = MonoFontFamily,
-                    fontWeight = FontWeight.SemiBold
-                )
-            } else {
-                MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = if (isMono) {
+                    MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -914,66 +923,76 @@ fun WirelessDebuggingControlSection(
         }
 
         Text(
-            text = "Pada Android 11 atau lebih baru, Anda dapat mengaktifkan Wireless debugging dan memulai Mizzx PRIME+ langsung dari perangkat Anda, tanpa terhubung ke Shizuku atau komputer.",
+            text = "Aktifkan Wireless debugging (Android 11+) untuk menjalankan Mizzx PRIME+ langsung tanpa komputer.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Text(
-            text = "Silakan lihat panduan langkah demi langkah terlebih dahulu.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        // 1. Tombol Instruksi
-        Button(
-            onClick = { showInstructionDialog = true },
-            modifier = Modifier.widthIn(min = 175.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Instruksi")
-        }
+            OutlinedButton(
+                onClick = { showInstructionDialog = true },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+            ) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Panduan", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
 
-        // 2. Tombol Pairing
-        Button(
-            onClick = {
-                val needNotifPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) != PackageManager.PERMISSION_GRANTED
+            FilledTonalButton(
+                onClick = {
+                    val needNotifPerm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
 
-                if (needNotifPerm) {
-                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    startPairingAndOpenDev()
-                }
-            },
-            modifier = Modifier.widthIn(min = 175.dp)
-        ) {
-            Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Pairing")
-        }
+                    if (needNotifPerm) {
+                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        startPairingAndOpenDev()
+                    }
+                },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+            ) {
+                Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Pairing", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
 
-        // 3. Tombol Start / Terhubung
-        Button(
-            onClick = {
-                if (!isConnected) {
-                    onStartAdbConnection()
-                }
-            },
-            enabled = !isConnecting && !isConnected,
-            modifier = Modifier.widthIn(min = 175.dp)
-        ) {
-            Icon(
-                imageVector = if (isConnected) Icons.Filled.CheckCircle else Icons.Filled.PlayArrow,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(if (isConnected) "Terhubung" else "Start")
+            Button(
+                onClick = {
+                    if (!isConnected) {
+                        onStartAdbConnection()
+                    }
+                },
+                enabled = !isConnecting && !isConnected,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+            ) {
+                Icon(
+                    imageVector = if (isConnected) Icons.Filled.CheckCircle else Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    if (isConnected) "Aktif" else "Start",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 

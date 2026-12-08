@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,13 +42,16 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -64,6 +68,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,9 +79,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.LifecycleEventObserver
@@ -85,17 +89,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.cloud.AuthScreen
 import com.example.cloud.CloudSyncRepository
 import com.example.cloud.CloudSyncViewModel
-import com.example.cloud.attemptAutoSignIn
 import com.example.cloud.authStateFlow
-import com.example.cloud.signOutFromGoogle
 import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.launch
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -109,7 +108,6 @@ import com.example.ui.ShellBridgeViewModel
 import com.example.ui.components.InAppFpsOverlay
 import com.example.ui.navigation.ConnectRoute
 import com.example.ui.navigation.FeatureRoute
-import com.example.ui.navigation.GameSpaceRoute
 import com.example.ui.navigation.HistoryRoute
 import com.example.ui.navigation.OptimizerRoute
 import com.example.ui.navigation.ProductsRoute
@@ -120,7 +118,6 @@ import com.example.ui.navigation.TopLevelDestination
 import com.example.ui.navigation.WirelessRoute
 import com.example.ui.screens.ConnectScreen
 import com.example.ui.screens.FeatureScreen
-import com.example.ui.screens.GameSpaceScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.OptimizerScreen
 import com.example.ui.screens.DeviceStatusCard
@@ -137,7 +134,9 @@ import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TerminalScreen
 import com.example.ui.screens.WirelessDebugScreen
+import com.example.ui.theme.PrimeBrandMark
 import com.example.ui.theme.ShellBridgeTheme
+import com.example.ui.theme.apexBackdrop
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -146,8 +145,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Intro hanya tampil sekali saat aplikasi dibuka (tidak diulang saat layar diputar).
             var showIntro by rememberSaveable { mutableStateOf(true) }
+            var mountContent by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                if (!mountContent) {
+                    withFrameNanos { }
+                    mountContent = true
+                }
+            }
             Box(Modifier.fillMaxSize()) {
-                LicenseGate { FirebaseAuthGate() }
+                if (mountContent || !showIntro) {
+                    LicenseGate { FirebaseAuthGate() }
+                }
                 if (showIntro) {
                     AppOpenSplash(onFinished = { showIntro = false })
                 }
@@ -159,40 +167,21 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FirebaseAuthGate() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    val currentUser by Firebase.auth.authStateFlow()
-        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
-    var isCheckingSession by rememberSaveable { mutableStateOf(currentUser == null) }
-
-    LaunchedEffect(Unit) {
-        if (Firebase.auth.currentUser == null) {
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                onAuthSuccess = { isCheckingSession = false },
-                onUnauthenticated = { isCheckingSession = false },
-                scope = scope
-            )
-        } else {
-            isCheckingSession = false
-        }
-    }
-
-    val user = currentUser
-    if (user == null || user.uid.isBlank()) {
-        ShellBridgeTheme(darkTheme = true) {
-            AuthScreen(
-                isCheckingSession = isCheckingSession,
-                onAuthSuccess = { isCheckingSession = false }
-            )
-        }
+    val firebaseAuth = remember { runCatching { Firebase.auth }.getOrNull() }
+    val currentUser = if (firebaseAuth != null) {
+        firebaseAuth.authStateFlow()
+            .collectAsStateWithLifecycle(initialValue = firebaseAuth.currentUser).value
     } else {
-        val uid = user.uid
-        key(uid) {
-            val shellViewModel: ShellBridgeViewModel = viewModel(key = uid)
-            val cloudSyncViewModel: CloudSyncViewModel = viewModel(
-                key = "cloud_$uid",
+        null
+    }
+    val uid = currentUser?.uid?.takeIf { it.isNotBlank() }
+
+    val shellViewModel: ShellBridgeViewModel = viewModel()
+    val cloudSyncViewModel: CloudSyncViewModel? = if (firebaseAuth != null) {
+        val sessionKey = uid ?: "public"
+        key(sessionKey) {
+            val vm: CloudSyncViewModel = viewModel(
+                key = "cloud_$sessionKey",
                 factory = viewModelFactory {
                     initializer {
                         val app = checkNotNull(this[APPLICATION_KEY]) {
@@ -205,43 +194,38 @@ private fun FirebaseAuthGate() {
                 }
             )
 
-            LaunchedEffect(uid) {
-                val version = runCatching {
-                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.0"
-                cloudSyncViewModel.ensureUserRegistered(
-                    displayName = user.displayName,
-                    appVersion = version,
-                    sdk = Build.VERSION.SDK_INT
-                )
-            }
-
-            ShellBridgeApp(
-                viewModel = shellViewModel,
-                cloudSyncViewModel = cloudSyncViewModel,
-                currentUser = user,
-                onSignOut = {
-                    signOutFromGoogle(
-                        credentialManager = credentialManager,
-                        scope = scope
+            if (uid != null && currentUser != null) {
+                LaunchedEffect(uid) {
+                    val version = runCatching {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.0"
+                    vm.ensureUserRegistered(
+                        displayName = currentUser.displayName,
+                        appVersion = version,
+                        sdk = Build.VERSION.SDK_INT
                     )
                 }
-            )
+            }
+            vm
         }
+    } else {
+        null
     }
+
+    ShellBridgeApp(
+        viewModel = shellViewModel,
+        cloudSyncViewModel = cloudSyncViewModel
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShellBridgeApp(
     viewModel: ShellBridgeViewModel = viewModel(),
-    cloudSyncViewModel: CloudSyncViewModel? = null,
-    currentUser: FirebaseUser? = null,
-    onSignOut: () -> Unit = {}
+    cloudSyncViewModel: CloudSyncViewModel? = null
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
-    val uiScope = rememberCoroutineScope()
 
     // Android 13+: izin notifikasi harus diminta saat runtime. Tanpa ini notifikasi pairing
     // Wireless ADB dan notifikasi layanan Game Turbo/Overlay tidak muncul.
@@ -263,7 +247,6 @@ fun ShellBridgeApp(
     val isSystemFpsOverlayRunning by viewModel.isSystemFpsOverlayRunning.collectAsStateWithLifecycle()
     val hasOverlayPermission by viewModel.hasOverlayPermission.collectAsStateWithLifecycle()
     val hasUsageStatsPermission by viewModel.hasUsageStatsPermission.collectAsStateWithLifecycle()
-    val isGameTurboRunning by viewModel.isGameTurboRunning.collectAsStateWithLifecycle()
     val activeTurboGameName by viewModel.activeTurboGameName.collectAsStateWithLifecycle()
     val isBoostingRam by viewModel.isBoostingRam.collectAsStateWithLifecycle()
     val scripts by viewModel.scripts.collectAsStateWithLifecycle()
@@ -317,95 +300,195 @@ fun ShellBridgeApp(
         currentDestination?.hasRoute(destination.route::class) == true
     }
 
+    val bridgeLevel = (if (shizukuStatus.isReady) 1 else 0) +
+        (if (connectionState is AdbConnectionState.Connected) 1 else 0)
+
     ShellBridgeTheme(darkTheme = preferences.darkTheme) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .apexBackdrop(preferences.darkTheme)
+        ) {
         val isWideScreen = maxWidth >= 840.dp
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(32.dp)
+                Column {
+                    TopAppBar(
+                        title = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Terminal,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(18.dp)
+                                PrimeBrandMark(
+                                    modifier = Modifier.size(34.dp),
+                                    primaryColor = MaterialTheme.colorScheme.primary,
+                                    secondaryColor = MaterialTheme.colorScheme.secondary
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Mizzx PRIME",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            border = BorderStroke(
+                                                0.75.dp,
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "+",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "APEX SHELL • ADB",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.5.sp,
+                                            letterSpacing = 1.2.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
                                     )
                                 }
                             }
-                            Column {
-                                Text(
-                                    text = "Mizzx PRIME+",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "GAME PRIME+SHELL ADB",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        },
+                        actions = {
+                            val badgeColor = when (bridgeLevel) {
+                                2 -> MaterialTheme.colorScheme.primary
+                                1 -> MaterialTheme.colorScheme.secondary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
-                        }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = { viewModel.setDarkTheme(!preferences.darkTheme) },
-                            modifier = Modifier.testTag("theme_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = if (preferences.darkTheme) {
-                                    Icons.Filled.LightMode
-                                } else {
-                                    Icons.Filled.DarkMode
-                                },
-                                contentDescription = "Ganti tema"
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
+                            Surface(
+                                shape = CircleShape,
+                                color = badgeColor.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.35f)),
+                                modifier = Modifier.padding(end = 6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.5.dp)
+                                            .clip(CircleShape)
+                                            .background(badgeColor)
+                                    )
+                                    Text(
+                                        text = if (bridgeLevel > 0) "LV $bridgeLevel" else "IDLE",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = badgeColor
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { viewModel.setDarkTheme(!preferences.darkTheme) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("theme_toggle_button")
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                    ),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (preferences.darkTheme) {
+                                                Icons.Filled.LightMode
+                                            } else {
+                                                Icons.Filled.DarkMode
+                                            },
+                                            contentDescription = "Ganti tema",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f)
+                        )
                     )
-                )
+                    HorizontalDivider(
+                        thickness = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)
+                    )
+                }
             },
             bottomBar = {
                 if (isTopLevel && !isWideScreen) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        tonalElevation = 3.dp
-                    ) {
-                        TopLevelDestination.entries.forEach { destination ->
-                            val selected = currentDestination?.hasRoute(destination.route::class) == true
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTo(destination.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                                        contentDescription = destination.label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = destination.label,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag(destination.testTag)
-                            )
+                    Column {
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                        )
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f),
+                            tonalElevation = 0.dp
+                        ) {
+                            TopLevelDestination.entries.forEach { destination ->
+                                val selected = currentDestination?.hasRoute(destination.route::class) == true
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateTo(destination.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                                            contentDescription = destination.label,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = destination.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                letterSpacing = 0.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Clip
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag(destination.testTag)
+                                )
+                            }
                         }
                     }
                 }
@@ -419,7 +502,7 @@ fun ShellBridgeApp(
             ) {
                 if (isTopLevel && isWideScreen) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
                     ) {
                         Spacer(Modifier.height(12.dp))
                         TopLevelDestination.entries.forEach { destination ->
@@ -434,6 +517,13 @@ fun ShellBridgeApp(
                                     )
                                 },
                                 label = { Text(destination.label) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
                                 modifier = Modifier.testTag(destination.testTag)
                             )
                         }
@@ -588,8 +678,6 @@ fun ShellBridgeApp(
                             preferences = preferences,
                             systemOverlayRunning = isSystemFpsOverlayRunning,
                             hasOverlayPermission = hasOverlayPermission,
-                            hasUsageStatsPermission = hasUsageStatsPermission,
-                            isGameTurboRunning = isGameTurboRunning,
                             activeTurboGameName = activeTurboGameName,
                             isAdbConnected = connectionState is AdbConnectionState.Connected,
                             isShizukuReady = shizukuStatus.isReady,
@@ -612,33 +700,7 @@ fun ShellBridgeApp(
                             onOpenOverlaySettings = {
                                 viewModel.openOverlayPermissionSettings(context)
                             },
-                            onOpenUsageAccessSettings = {
-                                viewModel.openUsageAccessSettings(context)
-                            },
-                            onToggleGameSpace = { enable ->
-                                viewModel.setGameSpaceEnabled(context, enable)
-                            },
-                            onToggleGameTurbo = { enable ->
-                                viewModel.setGameTurboMonitorEnabled(context, enable)
-                            },
-                            onToggleAutoExpandPanel = viewModel::setGamePanelAutoExpand,
-                            onShowGamePanelNow = {
-                                viewModel.showGameTurboPanelNow(context)
-                            },
-                            onSelectGameProfile = viewModel::setGameProfile,
-                            onSaveGameGraphicsProfile = viewModel::setGameGraphicsProfile,
-                            onApplyGamePerformanceProfile = viewModel::applyGamePerformanceProfile,
-                            onToggleGameDnd = viewModel::setGameDndEnabled,
-                            onOpenDndSettings = viewModel::openDndSettings,
-                            onToggleGameKeepScreenOn = viewModel::setGameKeepScreenOn,
-                            onToggleGameAutoFpsOverlay = viewModel::setGameAutoFpsOverlay,
-                            onToggleGameFastAnimations = viewModel::setGameFastAnimations,
-                            onSetMediaVolume = viewModel::setMediaVolume,
                             onBoostGameRam = viewModel::boostGameRam,
-                            onTogglePinnedGame = viewModel::togglePinnedGame,
-                            onLaunchGame = { game ->
-                                viewModel.launchGameInSpace(context, game)
-                            },
                             onSelectOptimizerPreset = viewModel::setOptimizerPreset,
                             onToggleOptimizerModule = viewModel::toggleOptimizerModule,
                             onToggleOptimizerTargetPackage = viewModel::toggleOptimizerTargetPackage,
@@ -668,44 +730,6 @@ fun ShellBridgeApp(
                             onApplyFreeFireSensi = { viewModel.applyFreeFireSensiProfile(context) },
                             onRestoreFreeFireSensi = viewModel::restoreFreeFireSensiProfile,
                             onCleanFreeFireCache = viewModel::cleanFreeFireGameCache
-                        )
-                    }
-
-                    composable<GameSpaceRoute> {
-                        val fpsMetrics by viewModel.fpsMetrics.collectAsStateWithLifecycle()
-                        val gameTelemetry by viewModel.gameTelemetry.collectAsStateWithLifecycle()
-                        val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
-                        GameSpaceScreen(
-                            fpsMetrics = fpsMetrics,
-                            gameTelemetry = gameTelemetry,
-                            installedApps = installedApps,
-                            preferences = preferences,
-                            isBoostingRam = isBoostingRam,
-                            isAdbConnected = connectionState is AdbConnectionState.Connected,
-                            isShizukuReady = shizukuStatus.isReady,
-                            isGameTurboRunning = isGameTurboRunning,
-                            activeTurboGameName = activeTurboGameName,
-                            hasOverlayPermission = hasOverlayPermission,
-                            hasUsageStatsPermission = hasUsageStatsPermission,
-                            onToggleGameSpace = { enable -> viewModel.setGameSpaceEnabled(context, enable) },
-                            onToggleGameTurbo = { enable -> viewModel.setGameTurboMonitorEnabled(context, enable) },
-                            onToggleAutoExpandPanel = viewModel::setGamePanelAutoExpand,
-                            onOpenOverlaySettings = { viewModel.openOverlayPermissionSettings(context) },
-                            onOpenUsageAccessSettings = { viewModel.openUsageAccessSettings(context) },
-                            onShowGamePanelNow = { viewModel.showGameTurboPanelNow(context) },
-                            onSelectGameProfile = viewModel::setGameProfile,
-                            onSaveGameGraphicsProfile = viewModel::setGameGraphicsProfile,
-                            onApplyGamePerformanceProfile = viewModel::applyGamePerformanceProfile,
-                            onToggleGameDnd = viewModel::setGameDndEnabled,
-                            onOpenDndSettings = viewModel::openDndSettings,
-                            onToggleGameKeepScreenOn = viewModel::setGameKeepScreenOn,
-                            onToggleGameAutoFpsOverlay = viewModel::setGameAutoFpsOverlay,
-                            onToggleGameFastAnimations = viewModel::setGameFastAnimations,
-                            onSetMediaVolume = viewModel::setMediaVolume,
-                            onBoostGameRam = viewModel::boostGameRam,
-                            onTogglePinnedGame = viewModel::togglePinnedGame,
-                            onLaunchGame = { game -> viewModel.launchGameInSpace(context, game) },
-                            onBack = { navController.popBackStack() }
                         )
                     }
 
@@ -843,17 +867,13 @@ fun ShellBridgeApp(
                     composable<SettingsRoute> {
                         val logs by viewModel.logs.collectAsStateWithLifecycle()
                         val keyFingerprint by viewModel.keyFingerprint.collectAsStateWithLifecycle()
+                        val isFirebaseSignedIn = cloudSyncViewModel?.isSignedIn == true
                         val globalUserCountState = cloudSyncViewModel?.globalUserCount
                             ?.collectAsStateWithLifecycle()?.value
                             ?: com.example.cloud.CloudUiState.Loading
-                        val cloudScriptsState = cloudSyncViewModel?.cloudScripts
+                        val userProfileState = cloudSyncViewModel?.userProfile
                             ?.collectAsStateWithLifecycle()?.value
                             ?: com.example.cloud.CloudUiState.Loading
-                        val isCloudSyncing = cloudSyncViewModel?.isSyncing
-                            ?.collectAsStateWithLifecycle()?.value
-                            ?: false
-                        val cloudSyncStatusMessage = cloudSyncViewModel?.statusMessage
-                            ?.collectAsStateWithLifecycle()?.value
 
                         SettingsScreen(
                             preferences = preferences,
@@ -862,42 +882,9 @@ fun ShellBridgeApp(
                             hasOverlayPermission = hasOverlayPermission,
                             hasUsageStatsPermission = hasUsageStatsPermission,
                             keyFingerprint = keyFingerprint,
-                            accountDisplayName = currentUser?.displayName,
-                            accountEmail = currentUser?.email,
+                            isFirebaseSignedIn = isFirebaseSignedIn,
                             globalUserCountState = globalUserCountState,
-                            cloudScriptsState = cloudScriptsState,
-                            isCloudSyncing = isCloudSyncing,
-                            cloudSyncStatusMessage = cloudSyncStatusMessage,
-                            onBackupScriptsToCloud = {
-                                cloudSyncViewModel?.backupLocalScripts(scripts) { msg ->
-                                    uiScope.launch { snackbarHostState.showSnackbar(msg) }
-                                }
-                            },
-                            onRestoreScriptsFromCloud = { cloudItems ->
-                                val existingByFile = scripts.associateBy { it.fileName }
-                                var restoredCount = 0
-                                cloudItems.forEach { item ->
-                                    if (item.content.isNotBlank()) {
-                                        val existing = existingByFile[item.fileName]
-                                        viewModel.saveScript(
-                                            existingId = existing?.id ?: 0L,
-                                            name = item.name,
-                                            fileName = item.fileName,
-                                            description = item.description,
-                                            category = item.toScriptCategory(),
-                                            content = item.content,
-                                            autoRunOnConnect = item.autoRunOnConnect
-                                        )
-                                        restoredCount++
-                                    }
-                                }
-                                uiScope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        "$restoredCount skrip dipulihkan dari Firebase Cloud."
-                                    )
-                                }
-                            },
-                            onSignOut = onSignOut,
+                            userProfileState = userProfileState,
                             onSetDarkTheme = viewModel::setDarkTheme,
                             onSetTerminalFontSize = viewModel::setTerminalFontSizeSp,
                             onSetExecutionBackend = viewModel::setExecutionBackend,

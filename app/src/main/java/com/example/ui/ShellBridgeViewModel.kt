@@ -151,10 +151,10 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     private val _hasOverlayPermission = MutableStateFlow(Settings.canDrawOverlays(application))
     val hasOverlayPermission: StateFlow<Boolean> = _hasOverlayPermission.asStateFlow()
 
-    private val _hasUsageStatsPermission = MutableStateFlow(gameSpaceManager.hasUsageStatsPermission())
+    private val _hasUsageStatsPermission = MutableStateFlow(false)
     val hasUsageStatsPermission: StateFlow<Boolean> = _hasUsageStatsPermission.asStateFlow()
 
-    private val _gameTelemetry = MutableStateFlow(gameSpaceManager.readTelemetry())
+    private val _gameTelemetry = MutableStateFlow(GameHardwareTelemetry())
     val gameTelemetry: StateFlow<GameHardwareTelemetry> = _gameTelemetry.asStateFlow()
 
     private val _installedApps = MutableStateFlow<List<InstalledGameApp>>(emptyList())
@@ -230,7 +230,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         _activeWebUiSession.value = null
     }
 
-    private val _keyFingerprint = MutableStateFlow(keyManager.getCertificateFingerprint())
+    private val _keyFingerprint = MutableStateFlow("")
     val keyFingerprint: StateFlow<String> = _keyFingerprint.asStateFlow()
 
     // === GAME BOOST OPTIMIZER STATES ===
@@ -324,9 +324,10 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FreeFireThermalStatus())
 
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             repository.purgeNonModuleScripts()
             refreshFreeFireGames(application)
+            _keyFingerprint.value = runCatching { keyManager.getCertificateFingerprint() }.getOrDefault("")
         }
 
         FpsOverlayService.attachSharedMonitorProvider { fpsMonitor }
@@ -370,10 +371,12 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         viewModelScope.launch(Dispatchers.IO) {
+            _hasUsageStatsPermission.value = gameSpaceManager.hasUsageStatsPermission()
+            _gameTelemetry.value = gameSpaceManager.readTelemetry()
             refreshInstalledGamesInternal()
             while (isActive) {
-                _gameTelemetry.value = gameSpaceManager.readTelemetry()
                 delay(2000L)
+                _gameTelemetry.value = gameSpaceManager.readTelemetry()
             }
         }
 
@@ -1657,7 +1660,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
 
     // === FREE FIRE SENSI ACTIONS ===
     fun refreshFreeFireGames(context: Context) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val games = FreeFireDetector.detectInstalledGames(context) { cmd ->
                 executeSingleCommandString(cmd)
             }
