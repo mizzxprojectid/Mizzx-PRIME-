@@ -22,6 +22,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Siapkan debug.keystore & release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -storepass android \
@@ -29,25 +33,22 @@ jobs:
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Siapkan keystore dari Secrets atau Buat Otomatis
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "Menggunakan keystore dari secret KEYSTORE_BASE64."
-          elif [ -f "my-upload-key.jks" ]; then
-            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
-            echo "Menggunakan my-upload-key.jks dari repository."
           else
-            echo "Membuat release.jks otomatis untuk build GitHub Actions..."
-            keytool -genkeypair -keystore "$RUNNER_TEMP/auto_release.jks" -storepass "${STORE_PASSWORD:-o0amXIYykF2X7VeM}" \
-              -alias upload -keypass "${KEY_PASSWORD:-o0amXIYykF2X7VeM}" -keyalg RSA -keysize 2048 \
-              -validity 10000 -dname "CN=Mizzx PRIME,O=Mizzx,C=ID"
+            EPHEMERAL_PASS="$(openssl rand -hex 16)"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/auto_release.jks" \
+              -storepass "$EPHEMERAL_PASS" -alias upload -keypass "$EPHEMERAL_PASS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Mizzx PRIME,O=Mizzx,C=ID"
             echo "KEYSTORE_PATH=$RUNNER_TEMP/auto_release.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+            echo "Peringatan: KEYSTORE_BASE64 tidak diset; memakai keystore sementara khusus build CI ini."
           fi
 
       - name: Siapkan google-services.json dari Secrets (opsional)
@@ -65,8 +66,6 @@ jobs:
 
       - name: Build APK release
         env:
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || 'o0amXIYykF2X7VeM' }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'o0amXIYykF2X7VeM' }}
           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
           ADMOB_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_ID }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}

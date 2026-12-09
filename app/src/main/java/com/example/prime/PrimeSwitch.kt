@@ -51,14 +51,19 @@ import kotlinx.coroutines.launch
  * Tombol utama "GAME PRIME": satu ketukan dengan pendar emerald-cyan & animasi pegas.
  */
 @Composable
-fun PrimeSwitch(modifier: Modifier = Modifier, label: String = "Launch Engine", onActivated: () -> Unit) {
+fun PrimeSwitch(
+    modifier: Modifier = Modifier,
+    label: String = "Launch Engine",
+    enabled: Boolean = true,
+    onActivated: () -> Unit
+) {
     val scope = rememberCoroutineScope()
     val currentOnActivated by rememberUpdatedState(onActivated)
     var on by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed || on) 0.965f else 1f,
+        targetValue = if (enabled && (pressed || on)) 0.965f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -68,7 +73,7 @@ fun PrimeSwitch(modifier: Modifier = Modifier, label: String = "Launch Engine", 
     val shape = RoundedCornerShape(16.dp)
 
     fun activate() {
-        if (on) return
+        if (!enabled || on) return
         on = true
         SoundFx.play("prime")
         scope.launch {
@@ -84,18 +89,23 @@ fun PrimeSwitch(modifier: Modifier = Modifier, label: String = "Launch Engine", 
             .fillMaxWidth()
             .height(54.dp)
             .scale(scale)
+            .alpha(if (enabled) 1f else 0.52f)
             .neonGlow(
-                color = ApexEmerald,
-                radius = if (on) 22.dp else 12.dp,
-                alpha = if (on) 0.55f else 0.28f,
+                color = if (enabled) ApexEmerald else Color.Gray,
+                radius = if (on) 22.dp else if (enabled) 12.dp else 0.dp,
+                alpha = if (on) 0.55f else if (enabled) 0.28f else 0f,
                 shape = shape
             )
             .clip(shape)
             .background(
-                if (on) {
-                    Brush.linearGradient(listOf(ApexEmeraldBright, NeonCyan))
-                } else {
-                    Brush.linearGradient(listOf(ApexEmerald, ApexEmeraldDeep, Color(0xFF0A8F99)))
+                when {
+                    !enabled -> Brush.linearGradient(
+                        listOf(Color(0xFF2B3532), Color(0xFF1E2624))
+                    )
+                    on -> Brush.linearGradient(listOf(ApexEmeraldBright, NeonCyan))
+                    else -> Brush.linearGradient(
+                        listOf(ApexEmerald, ApexEmeraldDeep, Color(0xFF0A8F99))
+                    )
                 }
             )
             .border(
@@ -105,9 +115,14 @@ fun PrimeSwitch(modifier: Modifier = Modifier, label: String = "Launch Engine", 
                 ),
                 shape = shape
             )
-            .clickable(interactionSource = interaction, indication = null) { activate() },
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null
+            ) { activate() },
         contentAlignment = Alignment.Center
     ) {
+        val contentColor = if (enabled) Color(0xFF002417) else Color(0xFFB5C4BE)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -116,12 +131,12 @@ fun PrimeSwitch(modifier: Modifier = Modifier, label: String = "Launch Engine", 
             Icon(
                 imageVector = Icons.Filled.Bolt,
                 contentDescription = null,
-                tint = Color(0xFF002417),
+                tint = contentColor,
                 modifier = Modifier.size(20.dp)
             )
             Text(
                 text = if (on) "STARTING…" else label.uppercase(),
-                color = Color(0xFF002417),
+                color = contentColor,
                 fontFamily = DisplayFontFamily,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 14.sp,

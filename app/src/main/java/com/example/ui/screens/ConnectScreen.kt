@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.app.Activity
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Refresh
@@ -37,9 +39,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,12 +64,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.adb.AdbConnectionState
+import com.example.gamespace.AdsManager
+import com.example.gamespace.EnergyManager
+import com.example.gamespace.MAXE
 import com.example.prime.PrimeIntroActivity
 import com.example.prime.PrimeSwitch
 import com.example.prime.SoundFx
 import com.example.shizuku.ShizukuStatus
+import com.example.ui.theme.ApexEmerald
+import com.example.ui.theme.ApexEmeraldBright
+import com.example.ui.theme.ApexEmeraldDeep
+import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.PrimeCard
 import com.example.ui.theme.PrimeSectionTitle
+import com.google.android.gms.ads.MobileAds
+import kotlinx.coroutines.delay
 
 @Composable
 fun ConnectScreen(
@@ -202,18 +224,146 @@ fun ConnectScreen(
                         }
 
                         val context = LocalContext.current
-                        LaunchedEffect(Unit) { SoundFx.init(context.applicationContext) }
+                        val activity = context as? Activity
+                        val energy = remember(context) { EnergyManager(context.applicationContext) }
+                        val ads = remember(activity) { activity?.let { AdsManager(it) } }
+                        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                        var adStatusMsg by remember { mutableStateOf<String?>(null) }
+
+                        LaunchedEffect(Unit) {
+                            SoundFx.init(context.applicationContext)
+                            runCatching { MobileAds.initialize(context.applicationContext) {} }
+                            ads?.load()
+                            while (true) {
+                                now = System.currentTimeMillis()
+                                energy.tick(now)
+                                delay(1000)
+                            }
+                        }
+
+                        val lifecycleOwner = LocalLifecycleOwner.current
+                        DisposableEffect(lifecycleOwner, energy) {
+                            val observer = LifecycleEventObserver { _, event ->
+                                if (event == Lifecycle.Event.ON_RESUME) {
+                                    val t = System.currentTimeMillis()
+                                    now = t
+                                    energy.tick(t)
+                                }
+                            }
+                            lifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                        }
+
+                        val left = energy.leftSec(now)
 
                         PrimeSwitch(
+                            label = if (energy.e >= 1) "Launch Engine (-1 ⚡)" else "Energi Habis",
+                            enabled = energy.e >= 1,
                             onActivated = {
-                                context.startActivity(
-                                    Intent(context, PrimeIntroActivity::class.java),
-                                    android.app.ActivityOptions.makeCustomAnimation(
-                                        context, android.R.anim.fade_in, android.R.anim.fade_out
-                                    ).toBundle()
-                                )
+                                if (energy.spend()) {
+                                    adStatusMsg = null
+                                    context.startActivity(
+                                        Intent(context, PrimeIntroActivity::class.java),
+                                        android.app.ActivityOptions.makeCustomAnimation(
+                                            context, android.R.anim.fade_in, android.R.anim.fade_out
+                                        ).toBundle()
+                                    )
+                                }
                             }
                         )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                repeat(MAXE) { i ->
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(8.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(
+                                                if (i < energy.e) {
+                                                    Brush.horizontalGradient(
+                                                        listOf(ApexEmeraldBright, ApexEmeraldDeep)
+                                                    )
+                                                } else {
+                                                    Brush.horizontalGradient(
+                                                        listOf(
+                                                            MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                                        )
+                                                    )
+                                                }
+                                            )
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (energy.e >= MAXE) {
+                                        "Energi Penuh (${energy.e}/$MAXE)"
+                                    } else {
+                                        "Energi ${energy.e}/$MAXE • +1 dlm ${left / 60}:${"%02d".format(left % 60)}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = MonoFontFamily
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                if (energy.e < MAXE) {
+                                    TextButton(
+                                        onClick = {
+                                            adStatusMsg = null
+                                            val manager = ads
+                                            if (manager == null) {
+                                                adStatusMsg = "Iklan hanya tersedia di Activity."
+                                            } else {
+                                                manager.show(
+                                                    onReward = {
+                                                        energy.add()
+                                                        adStatusMsg = null
+                                                    },
+                                                    onNone = {
+                                                        adStatusMsg = "Iklan belum siap, coba lagi sebentar."
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Bolt,
+                                            contentDescription = null,
+                                            tint = NeonCyan,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "Isi +1 Iklan",
+                                            color = NeonCyan,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (!adStatusMsg.isNullOrBlank()) {
+                                Text(
+                                    text = adStatusMsg.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }

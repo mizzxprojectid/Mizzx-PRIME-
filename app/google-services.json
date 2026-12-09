@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "783452707286",
+    "project_id": "mizzx-prime",
+    "storage_bucket": "mizzx-prime.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:783452707286:android:576b51419286444a3f2c77",
+        "android_client_info": {
+          "package_name": "id.mizzxproject.prime"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "783452707286-vdjh73q5bud0r1bau87nu8b6l1fnmg3d.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "id.mizzxproject.prime",
+            "certificate_hash": "e6e2c01c97574fe0312e83fd20d5c83e34cfe310"
+          }
+        },
+        {
+          "client_id": "783452707286-qqu6t6pb8ip7ig9joodp8jpfk4ue7lmq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDRaskdXkIpZPote2ooHFsiysGSPplybp8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "783452707286-qqu6t6pb8ip7ig9joodp8jpfk4ue7lmq.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
