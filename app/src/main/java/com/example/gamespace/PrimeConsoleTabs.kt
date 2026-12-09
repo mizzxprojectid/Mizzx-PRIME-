@@ -110,7 +110,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ShellPackageLoader
-import com.example.ffsensi.model.FreeFirePackages
 import com.example.ui.theme.ApexEmerald
 import com.example.ui.theme.ApexEmeraldOn
 import com.example.ui.theme.DisplayFontFamily
@@ -392,24 +391,6 @@ fun ModeTabContent(
             Icons.Filled.Speed to ApexEmerald,
             Icons.Filled.Layers to NeonCyan
         )
-    }
-
-    if (showTextureMenu) {
-        BackHandler { showTextureMenu = false }
-        TextureTweakScreen(
-            targetGameName = activeGame?.name ?: "Game Target",
-            targetPackageName = pkg.ifEmpty { "com.mobile.legends" },
-            availableTargets = installedApps
-                .filter { it.isDetectedGame || it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES }
-                .map { TextureTarget(it.packageName, it.appName) },
-            onBack = { showTextureMenu = false },
-            onExecuteShellCommands = { commands, restartGame ->
-                onExecuteShellCommands(commands, restartGame)
-                showTextureMenu = false
-            },
-            executeShellAndGetOutput = onRunSingleShellCommand
-        )
-        return
     }
 
     LazyColumn(
@@ -732,6 +713,24 @@ fun TweakTabContent(
     var keepScreenOn by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.keepScreenOn(ctx, pkg) else false) }
     var smoothUi by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.smoothUi(ctx, pkg) else false) }
     var crosshair by remember { mutableStateOf(PrimeStore.loadCrosshairConfig(ctx)) }
+
+    if (showTextureMenu) {
+        BackHandler { showTextureMenu = false }
+        TextureTweakScreen(
+            targetGameName = activeGame?.name ?: "Game Target",
+            targetPackageName = pkg.ifEmpty { "com.mobile.legends" },
+            availableTargets = installedApps
+                .filter { it.isDetectedGame || it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES }
+                .map { TextureTarget(it.packageName, it.appName) },
+            onBack = { showTextureMenu = false },
+            onExecuteShellCommands = { commands, restartGame ->
+                onExecuteShellCommands(commands, restartGame)
+                showTextureMenu = false
+            },
+            executeShellAndGetOutput = onRunSingleShellCommand
+        )
+        return
+    }
 
     LazyColumn(
         modifier = Modifier
