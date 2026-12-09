@@ -12,18 +12,16 @@ jobs:
       - name: Ambil kode
         uses: actions/checkout@v4
 
-      - name: Pasang JDK 25
+      - name: Pasang JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: '21'
 
       - name: Pasang Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.6.0'
 
-      - name: Siapkan debug.keystore (jika belum ada)
+      - name: Siapkan debug.keystore & release keystore
         run: |
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -keystore debug.keystore -storepass android \
@@ -31,15 +29,25 @@ jobs:
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Siapkan keystore dari Secrets (opsional)
+      - name: Siapkan keystore dari Secrets atau Buat Otomatis
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          else
+            echo "Menggunakan keystore dari secret KEYSTORE_BASE64."
+          elif [ -f "my-upload-key.jks" ]; then
             echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "Menggunakan my-upload-key.jks dari repository."
+          else
+            echo "Membuat release.jks otomatis untuk build GitHub Actions..."
+            keytool -genkeypair -keystore "$RUNNER_TEMP/auto_release.jks" -storepass "${STORE_PASSWORD:-o0amXIYykF2X7VeM}" \
+              -alias upload -keypass "${KEY_PASSWORD:-o0amXIYykF2X7VeM}" -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Mizzx PRIME,O=Mizzx,C=ID"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/auto_release.jks" >> "$GITHUB_ENV"
           fi
 
       - name: Siapkan google-services.json dari Secrets (opsional)
@@ -48,6 +56,11 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+            echo "google-services.json dimuat dari secret."
+          elif [ -f "app/google-services.json" ]; then
+            echo "google-services.json ditemukan di repository."
+          else
+            echo "Peringatan: google-services.json tidak ditemukan, build akan menggunakan passthrough."
           fi
 
       - name: Build APK release
@@ -57,7 +70,7 @@ jobs:
           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
           ADMOB_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_ID }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: gradle assembleRelease --stacktrace
+        run: ./gradlew assembleRelease --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
