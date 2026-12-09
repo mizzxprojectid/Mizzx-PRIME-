@@ -889,7 +889,6 @@ fun WirelessDebuggingControlSection(
     val scope = rememberCoroutineScope()
 
     val startPairingAndOpenDev = {
-        com.example.adb.AdbPairingService.start(context)
         onStartPairingFlow()
         scope.launch {
             kotlinx.coroutines.delay(300L)

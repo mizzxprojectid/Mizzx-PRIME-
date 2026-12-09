@@ -2,6 +2,7 @@ package com.example.gamespace
 
 import android.content.pm.ApplicationInfo
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -53,6 +54,25 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.data.WirelessPreferences
+import com.example.ffsensi.model.FreeFireApp
+import com.example.ffsensi.model.FreeFirePackages
+import com.example.ffsensi.model.SensiProfilePreset
+import com.example.ffsensi.model.SensitivityRecommendation
+import com.example.optimizer.GamingDnsPreset
+import com.example.optimizer.TouchBoostConfig
+import com.example.smartdpi.SmartSwitchProfile
+import com.example.tweak.TextureTarget
+import com.example.tweak.TextureTweakManager
+import com.example.ui.components.BackgroundAppFreezerSection
+import com.example.ui.components.FreeFireSensiSection
+import com.example.ui.components.NetworkDnsStabilizerSection
+import com.example.ui.components.SmartSwitchDpiSection
+import com.example.ui.components.ThermalGuardSection
+import com.example.ui.components.TouchBoostSection
+import com.example.ui.screens.TextureFeatureMenuCard
+import com.example.ui.screens.TextureTweakScreen
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
@@ -374,6 +394,24 @@ fun ModeTabContent(
         )
     }
 
+    if (showTextureMenu) {
+        BackHandler { showTextureMenu = false }
+        TextureTweakScreen(
+            targetGameName = activeGame?.name ?: "Game Target",
+            targetPackageName = pkg.ifEmpty { "com.mobile.legends" },
+            availableTargets = installedApps
+                .filter { it.isDetectedGame || it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES }
+                .map { TextureTarget(it.packageName, it.appName) },
+            onBack = { showTextureMenu = false },
+            onExecuteShellCommands = { commands, restartGame ->
+                onExecuteShellCommands(commands, restartGame)
+                showTextureMenu = false
+            },
+            executeShellAndGetOutput = onRunSingleShellCommand
+        )
+        return
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -649,8 +687,34 @@ fun ModeTabContent(
 @Composable
 fun TweakTabContent(
     games: List<GameItem>?,
-    lastPlayed: GameItem?
+    lastPlayed: GameItem?,
+    gameTelemetry: GameHardwareTelemetry = GameHardwareTelemetry(),
+    installedApps: List<InstalledGameApp> = emptyList(),
+    isBoostingRam: Boolean = false,
+    preferences: WirelessPreferences = WirelessPreferences(),
+    isBridgeReady: Boolean = false,
+    onBoostGameRam: () -> Unit = {},
+    onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit = { _, _ -> },
+    onRunSingleShellCommand: suspend (String) -> String = { "" },
+    onSmartSwitchProfileChange: (SmartSwitchProfile) -> Unit = {},
+    onTouchBoostConfigChange: (TouchBoostConfig) -> Unit = {},
+    onFrozenPackagesChange: (Set<String>) -> Unit = {},
+    onGamingDnsPresetChange: (GamingDnsPreset) -> Unit = {},
+    ffInstalledGames: List<FreeFireApp> = emptyList(),
+    sensiPreset: SensiProfilePreset = SensiProfilePreset.SEIMBANG,
+    sensiTargetPackage: String = FreeFirePackages.FREE_FIRE,
+    isSensiExecuting: Boolean = false,
+    sensiProgressText: String? = null,
+    latestSensiRecommendation: SensitivityRecommendation? = null,
+    onRefreshFreeFireGames: () -> Unit = {},
+    onSelectSensiPreset: (SensiProfilePreset) -> Unit = {},
+    onSelectSensiTargetPackage: (String) -> Unit = {},
+    onSaveSensiRecommendation: (SensitivityRecommendation) -> Unit = {},
+    onApplyFreeFireSensi: () -> Unit = {},
+    onRestoreFreeFireSensi: () -> Unit = {},
+    onCleanFreeFireCache: () -> Unit = {}
 ) {
+    var showTextureMenu by rememberSaveable { mutableStateOf(false) }
     val ctx = LocalContext.current
     val gameList = games.orEmpty()
     var selectedPkg by remember(gameList.size, lastPlayed?.pkg) {
@@ -950,6 +1014,77 @@ fun TweakTabContent(
                     }
                 }
             }
+        }
+
+        item(key = "gp_thermal_guard") {
+            ThermalGuardSection(
+                telemetry = gameTelemetry,
+                isBoostingRam = isBoostingRam,
+                onBoostRam = onBoostGameRam
+            )
+        }
+        item(key = "gp_texture_tweak") {
+            TextureFeatureMenuCard(
+                activeStatus = if (isBridgeReady) "Siap Digunakan" else "Shell Offline",
+                onClick = { showTextureMenu = true }
+            )
+        }
+        item(key = "gp_smart_switch_dpi") {
+            SmartSwitchDpiSection(
+                targetGameName = if (preferences.pinnedGamePackages.isEmpty()) {
+                    "Free Fire & FF MAX"
+                } else {
+                    "Otomatis: ${preferences.pinnedGamePackages.size} game pin"
+                },
+                isShellConnected = isBridgeReady,
+                profile = preferences.smartSwitch,
+                onProfileChange = onSmartSwitchProfileChange,
+                onApplyManual = { cmd -> onExecuteShellCommands(listOf(cmd), false) },
+                onResetDefault = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+            )
+        }
+        item(key = "gp_ff_sensi") {
+            FreeFireSensiSection(
+                isShellConnected = isBridgeReady,
+                installedGames = ffInstalledGames,
+                selectedPreset = sensiPreset,
+                targetPackage = sensiTargetPackage,
+                isExecuting = isSensiExecuting,
+                progressText = sensiProgressText,
+                latestRecommendation = latestSensiRecommendation,
+                onRefreshGames = onRefreshFreeFireGames,
+                onSelectPreset = onSelectSensiPreset,
+                onSelectTargetPackage = onSelectSensiTargetPackage,
+                onSaveRecommendation = onSaveSensiRecommendation,
+                onApplyProfile = onApplyFreeFireSensi,
+                onRestoreProfile = onRestoreFreeFireSensi,
+                onCleanCache = onCleanFreeFireCache
+            )
+        }
+        item(key = "gp_touch_boost") {
+            TouchBoostSection(
+                isShellConnected = isBridgeReady,
+                config = preferences.touchBoost,
+                onConfigChange = onTouchBoostConfigChange,
+                onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+            )
+        }
+        item(key = "gp_dns_stabilizer") {
+            NetworkDnsStabilizerSection(
+                isShellConnected = isBridgeReady,
+                selectedPreset = preferences.gamingDnsPreset,
+                onPresetChange = onGamingDnsPresetChange,
+                onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+            )
+        }
+        item(key = "gp_app_freezer") {
+            BackgroundAppFreezerSection(
+                isShellConnected = isBridgeReady,
+                frozenPackages = preferences.frozenPackages,
+                installedApps = installedApps,
+                onFrozenPackagesChange = onFrozenPackagesChange,
+                onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+            )
         }
     }
 }

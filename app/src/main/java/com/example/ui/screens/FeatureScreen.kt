@@ -151,36 +151,10 @@ fun FeatureScreen(
     onCleanFreeFireCache: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var showTextureMenu by rememberSaveable { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val isBridgeReady = isAdbConnected || isShizukuReady
 
-    val selectedGame = installedApps.firstOrNull { it.appName == activeTurboGameName }
-        ?: installedApps.firstOrNull { it.isDetectedGame || it.isPinned }
-        ?: installedApps.firstOrNull()
-        ?: InstalledGameApp(
-            packageName = "com.mobile.legends",
-            appName = "Game Target",
-            isDetectedGame = true,
-            isPinned = true
-        )
-
-    if (showTextureMenu) {
-        BackHandler { showTextureMenu = false }
-        TextureTweakScreen(
-            targetGameName = selectedGame.appName,
-            targetPackageName = selectedGame.packageName,
-            availableTargets = installedApps
-                .filter { it.isDetectedGame || it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES }
-                .map { TextureTarget(it.packageName, it.appName) },
-            onBack = { showTextureMenu = false },
-            onExecuteShellCommands = { commands, restartGame ->
-                onExecuteShellCommands(commands, restartGame)
-                showTextureMenu = false
-            },
-            executeShellAndGetOutput = onRunSingleShellCommand
-        )
-    } else {
+    run {
         Column(
             modifier = modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -241,51 +215,6 @@ fun FeatureScreen(
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            item(key = "thermal_guard") {
-                                ThermalGuardSection(
-                                    telemetry = gameTelemetry,
-                                    isBoostingRam = isBoostingRam,
-                                    onBoostRam = onBoostGameRam
-                                )
-                            }
-                            item(key = "texture_tweak") {
-                                TextureFeatureMenuCard(
-                                    activeStatus = if (isBridgeReady) "Siap Digunakan" else "Shell Offline",
-                                    onClick = { showTextureMenu = true }
-                                )
-                            }
-                            item(key = "smart_switch_dpi") {
-                                SmartSwitchDpiSection(
-                                    targetGameName = if (preferences.pinnedGamePackages.isEmpty()) {
-                                        "Free Fire & FF MAX"
-                                    } else {
-                                        "Otomatis: ${preferences.pinnedGamePackages.size} game pin"
-                                    },
-                                    isShellConnected = isBridgeReady,
-                                    profile = preferences.smartSwitch,
-                                    onProfileChange = onSmartSwitchProfileChange,
-                                    onApplyManual = { cmd -> onExecuteShellCommands(listOf(cmd), false) },
-                                    onResetDefault = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
-                                )
-                            }
-                            item(key = "ff_sensi") {
-                                FreeFireSensiSection(
-                                    isShellConnected = isBridgeReady,
-                                    installedGames = ffInstalledGames,
-                                    selectedPreset = sensiPreset,
-                                    targetPackage = sensiTargetPackage,
-                                    isExecuting = isSensiExecuting,
-                                    progressText = sensiProgressText,
-                                    latestRecommendation = latestSensiRecommendation,
-                                    onRefreshGames = onRefreshFreeFireGames,
-                                    onSelectPreset = onSelectSensiPreset,
-                                    onSelectTargetPackage = onSelectSensiTargetPackage,
-                                    onSaveRecommendation = onSaveSensiRecommendation,
-                                    onApplyProfile = onApplyFreeFireSensi,
-                                    onRestoreProfile = onRestoreFreeFireSensi,
-                                    onCleanCache = onCleanFreeFireCache
-                                )
-                            }
                             item(key = "hyper_boost_ultra") {
                                 HyperBoostUltraSection(
                                     isShellConnected = isBridgeReady,
@@ -301,31 +230,6 @@ fun FeatureScreen(
                                             false
                                         )
                                     }
-                                )
-                            }
-                            item(key = "touch_boost") {
-                                TouchBoostSection(
-                                    isShellConnected = isBridgeReady,
-                                    config = preferences.touchBoost,
-                                    onConfigChange = onTouchBoostConfigChange,
-                                    onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
-                                )
-                            }
-                            item(key = "dns_stabilizer") {
-                                NetworkDnsStabilizerSection(
-                                    isShellConnected = isBridgeReady,
-                                    selectedPreset = preferences.gamingDnsPreset,
-                                    onPresetChange = onGamingDnsPresetChange,
-                                    onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
-                                )
-                            }
-                            item(key = "app_freezer") {
-                                BackgroundAppFreezerSection(
-                                    isShellConnected = isBridgeReady,
-                                    frozenPackages = preferences.frozenPackages,
-                                    installedApps = installedApps,
-                                    onFrozenPackagesChange = onFrozenPackagesChange,
-                                    onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
                                 )
                             }
                         }

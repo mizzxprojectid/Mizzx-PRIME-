@@ -95,6 +95,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.adb.AdbConnectionState
+import com.example.ui.ShellBridgeViewModel
 import com.example.data.GamePerformanceProfile
 import com.example.ffsensi.ui.SensiCalibratorDialog
 import com.example.ui.theme.ApexEmerald
@@ -304,6 +308,20 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    val shellViewModel: ShellBridgeViewModel = viewModel()
+    val vmTelemetry by shellViewModel.gameTelemetry.collectAsStateWithLifecycle()
+    val vmInstalledApps by shellViewModel.installedGameApps.collectAsStateWithLifecycle()
+    val vmIsBoostingRam by shellViewModel.isBoostingRam.collectAsStateWithLifecycle()
+    val vmPreferences by shellViewModel.preferences.collectAsStateWithLifecycle()
+    val vmConnectionState by shellViewModel.connectionState.collectAsStateWithLifecycle()
+    val vmShizukuStatus by shellViewModel.shizukuStatus.collectAsStateWithLifecycle()
+    val vmFfInstalledGames by shellViewModel.ffInstalledGames.collectAsStateWithLifecycle()
+    val vmSensiPreset by shellViewModel.ffSensiPreset.collectAsStateWithLifecycle()
+    val vmSensiTargetPackage by shellViewModel.ffSensiTargetPackage.collectAsStateWithLifecycle()
+    val vmIsSensiExecuting by shellViewModel.isFfSensiExecuting.collectAsStateWithLifecycle()
+    val vmSensiProgressText by shellViewModel.ffSensiProgressText.collectAsStateWithLifecycle()
+    val vmLatestSensiRec by shellViewModel.latestFfSensiRecommendation.collectAsStateWithLifecycle()
 
     var pins by remember { mutableStateOf(PrimeStore.pins(activity)) }
     var overlayConfig by remember { mutableStateOf(PrimeStore.loadOverlayConfig(activity)) }
@@ -961,7 +979,35 @@ fun GameSpaceDashboard(
                 ) { tab ->
                     when (tab) {
                         "v2" -> ModeTabContent(globalProfile, onProfileChange, toggles, onToggleChange)
-                        "v5" -> TweakTabContent(games, lastPlayed)
+                        "v5" -> TweakTabContent(
+                            games = games,
+                            lastPlayed = lastPlayed,
+                            gameTelemetry = vmTelemetry,
+                            installedApps = vmInstalledApps,
+                            isBoostingRam = vmIsBoostingRam,
+                            preferences = vmPreferences,
+                            isBridgeReady = (vmConnectionState is AdbConnectionState.Connected) || vmShizukuStatus.isReady,
+                            onBoostGameRam = shellViewModel::boostGameRam,
+                            onExecuteShellCommands = shellViewModel::executeShellCommands,
+                            onRunSingleShellCommand = { cmd -> shellViewModel.executeSingleCommandString(cmd).second },
+                            onSmartSwitchProfileChange = shellViewModel::setSmartSwitchProfile,
+                            onTouchBoostConfigChange = shellViewModel::setTouchBoostConfig,
+                            onFrozenPackagesChange = shellViewModel::setFrozenPackages,
+                            onGamingDnsPresetChange = shellViewModel::setGamingDnsPreset,
+                            ffInstalledGames = vmFfInstalledGames,
+                            sensiPreset = vmSensiPreset,
+                            sensiTargetPackage = vmSensiTargetPackage,
+                            isSensiExecuting = vmIsSensiExecuting,
+                            sensiProgressText = vmSensiProgressText,
+                            latestSensiRecommendation = vmLatestSensiRec,
+                            onRefreshFreeFireGames = { shellViewModel.refreshFreeFireGames(activity) },
+                            onSelectSensiPreset = shellViewModel::setSensiPreset,
+                            onSelectSensiTargetPackage = shellViewModel::setSensiTargetPackage,
+                            onSaveSensiRecommendation = shellViewModel::saveSensiRecommendation,
+                            onApplyFreeFireSensi = { shellViewModel.applyFreeFireSensiProfile(activity) },
+                            onRestoreFreeFireSensi = shellViewModel::restoreFreeFireSensiProfile,
+                            onCleanFreeFireCache = shellViewModel::cleanFreeFireGameCache
+                        )
                         "v3" -> HistoryTabContent(sessions, onClearHistory)
                         "v4" -> OverlayTabContent(overlayConfig, onOverlayConfigChange)
                         else -> GameTabContent(
