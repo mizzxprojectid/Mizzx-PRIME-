@@ -148,7 +148,7 @@ class FpsMonitor(
         val cmd = "dumpsys SurfaceFlinger --latency 2>/dev/null | tail -n 128"
         val adb = adbClient
         val adbConnected = adb?.connectionState?.value is AdbConnectionState.Connected
-        if (adbConnected && adb != null) {
+        if (adbConnected) {
             val raw = runCatching { adb.executeCommandToString(cmd) }.getOrNull()
             val parsed = raw?.let { parseSurfaceFlingerLatency(it) }
             if (parsed != null) return Triple(parsed.first, parsed.second, "ADB")
@@ -156,7 +156,7 @@ class FpsMonitor(
 
         val shizuku = shizukuManager
         val shizukuReady = shizuku?.status?.value?.isReady == true
-        if (shizukuReady && shizuku != null) {
+        if (shizukuReady) {
             val sb = StringBuilder()
             runCatching {
                 shizuku.executeCommand(cmd).collect { evt ->

@@ -122,7 +122,7 @@ object SmartDpiResolutionEngine {
         val w = profile.customWidth
         val h = profile.customHeight
         val hasCustomSize = w != null && h != null
-        val activeW = if (hasCustomSize) w!! else display.widthPx
+        val activeW = if (hasCustomSize) w else display.widthPx
 
         val commands = mutableListOf<String>()
         commands += if (hasCustomSize) "wm size ${w}x${h}" else "wm size reset"

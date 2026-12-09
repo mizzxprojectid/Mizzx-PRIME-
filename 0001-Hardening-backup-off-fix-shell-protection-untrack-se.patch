@@ -1,0 +1,1017 @@
+From b1117aa5bd7c08fee95f59786f3352903a4fb4d5 Mon Sep 17 00:00:00 2001
+From: review <r@x>
+Date: Wed, 9 Dec 2026 06:33:43 +0000
+Subject: [PATCH] Hardening: backup off, fix shell protection, untrack secrets,
+ CI tests, remove dead code
+
+---
+ .github/workflows/build.yml                   |   5 +-
+ .gitignore                                    |   3 +
+ README.md                                     |  32 +-
+ app/src/main/AndroidManifest.xml              |   2 +-
+ .../com/example/adb/AdbWirelessService.kt     |  13 -
+ .../com/example/shell/SafeShellExecutor.kt    |   8 +-
+ app/src/main/res/xml/backup_rules.xml         |  20 +-
+ .../main/res/xml/data_extraction_rules.xml    |  25 +-
+ my-upload-key.jks                             | Bin 2648 -> 0 bytes
+ .../aistudio/google-services_1c714004.json    |  29 -
+ wireless.patch                                | 692 ------------------
+ 11 files changed, 50 insertions(+), 779 deletions(-)
+ delete mode 100644 app/src/main/java/com/example/adb/AdbWirelessService.kt
+ delete mode 100644 my-upload-key.jks
+ delete mode 100644 public/assets/aistudio/google-services_1c714004.json
+ delete mode 100644 wireless.patch
+
+diff --git a/.github/workflows/build.yml b/.github/workflows/build.yml
+index bdfa1b6..ccc342a 100644
+--- a/.github/workflows/build.yml
++++ b/.github/workflows/build.yml
+@@ -48,7 +48,7 @@ jobs:
+             echo "KEYSTORE_PATH=$RUNNER_TEMP/auto_release.jks" >> "$GITHUB_ENV"
+             echo "STORE_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+             echo "KEY_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+-            echo "Peringatan: KEYSTORE_BASE64 tidak diset; memakai keystore sementara khusus build CI ini."
++            echo "::warning::KEYSTORE_BASE64 tidak diset. APK ditandatangani kunci sementara: TIDAK bisa meng-update versi lama dan Google Sign-In akan gagal. Jangan dirilis."
+           fi
+ 
+       - name: Siapkan google-services.json dari Secrets (opsional)
+@@ -64,6 +64,9 @@ jobs:
+             echo "Peringatan: google-services.json tidak ditemukan, build akan menggunakan passthrough."
+           fi
+ 
++      - name: Unit test
++        run: ./gradlew testDebugUnitTest --stacktrace
++
+       - name: Build APK release
+         env:
+           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+diff --git a/.gitignore b/.gitignore
+index 053e36f..aeb583e 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -20,3 +20,6 @@ local.properties
+ *-debug.log
+ .aistudio/
+ wireless.patch
++public/assets/aistudio/
++*.pk8
++/build/
+diff --git a/README.md b/README.md
+index 382c46e..e38ef27 100644
+--- a/README.md
++++ b/README.md
+@@ -1,22 +1,18 @@
+-<div align="center">
+-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+-</div>
++# Mizzx PRIME+
+ 
+-# PRIME GAME
++Aplikasi Android (Kotlin + Jetpack Compose): pengoptimal game lewat Wireless ADB / Shizuku,
++dengan lisensi offline (Ed25519), AdMob, dan penghitung pengguna Firebase.
+ 
+-This contains everything you need to run your app locally.
++## Menjalankan
++1. Buka folder ini di Android Studio, tunggu Gradle sync.
++2. Letakkan `google-services.json` milik Anda di `app/`.
++3. Jalankan varian `debug` (memakai ID AdMob uji dan `debug.keystore`).
+ 
+-View your app in AI Studio: https://ai.studio/apps/ad0f83a9-3c2a-4051-9123-206ad6281dbb
++## Rilis (CI)
++Set GitHub Secrets: `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`,
++`GOOGLE_SERVICES_JSON_BASE64`, `ADMOB_APP_ID`, `ADMOB_REWARDED_ID`, `GOOGLE_WEB_CLIENT_ID`.
++Tanpa `KEYSTORE_BASE64`, APK memakai kunci sementara dan tidak boleh dirilis.
+ 
+-## Run Locally
+-
+-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+-
+-
+-1. Open Android Studio
+-2. Select **Open** and choose the directory containing this project
+-3. Allow Android Studio to fix any incompatibilities as it imports the project.
+-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
+-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
+-6. Run the app on an emulator or physical device
+-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
++## Rahasia
++Jangan pernah commit `*.jks`, `*.keystore`, atau `.env`.
++Lihat `USER_STATS_SETUP.md` untuk Firebase.
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index f1509a8..6e0e119 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -34,7 +34,7 @@
+     </queries>
+ 
+     <application
+-        android:allowBackup="true"
++        android:allowBackup="false"
+         android:dataExtractionRules="@xml/data_extraction_rules"
+         android:fullBackupContent="@xml/backup_rules"
+         android:icon="@mipmap/ic_launcher"
+diff --git a/app/src/main/java/com/example/adb/AdbWirelessService.kt b/app/src/main/java/com/example/adb/AdbWirelessService.kt
+deleted file mode 100644
+index 6634cee..0000000
+--- a/app/src/main/java/com/example/adb/AdbWirelessService.kt
++++ /dev/null
+@@ -1,13 +0,0 @@
+-package com.example.adb
+-
+-import android.app.Service
+-import android.content.Intent
+-import android.os.IBinder
+-
+-class AdbWirelessService : Service() {
+-    override fun onBind(intent: Intent?): IBinder? = null
+-
+-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+-        return START_STICKY
+-    }
+-}
+diff --git a/app/src/main/java/com/example/shell/SafeShellExecutor.kt b/app/src/main/java/com/example/shell/SafeShellExecutor.kt
+index 00c952b..160a0c4 100644
+--- a/app/src/main/java/com/example/shell/SafeShellExecutor.kt
++++ b/app/src/main/java/com/example/shell/SafeShellExecutor.kt
+@@ -70,8 +70,9 @@ class SafeShellExecutor(
+                 command killall "${'$'}@" 2>/dev/null
+             }
+ 
+-            # Jalankan skrip target setelah fungsi proteksi aktif
+-            sh "${scriptFile.absolutePath}"
++            # Jalankan skrip target di shell YANG SAMA (source) agar fungsi proteksi di atas
++            # berlaku. Memakai `sh file` membuat proses anak yang tidak mewarisi fungsi shell.
++            . ${shellQuote(scriptFile.absolutePath)}
+         """.trimIndent()
+ 
+         _isRunning.value = true
+@@ -126,6 +127,9 @@ class SafeShellExecutor(
+         }
+     }
+ 
++    /** Kutip satu argumen untuk shell POSIX (aman untuk `"`, `$`, spasi, dan `'`). */
++    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
++
+     fun stopExecution() {
+         executionJob?.cancel()
+     }
+diff --git a/app/src/main/res/xml/backup_rules.xml b/app/src/main/res/xml/backup_rules.xml
+index 90529f8..64e31c7 100644
+--- a/app/src/main/res/xml/backup_rules.xml
++++ b/app/src/main/res/xml/backup_rules.xml
+@@ -1,13 +1,13 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
+-   Sample backup rules file; uncomment and customize as necessary.
+-   See https://developer.android.com/guide/topics/data/autobackup
+-   for details.
+-   Note: This file is ignored for devices older than API 31
+-   See https://developer.android.com/about/versions/12/backup-restore
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Aplikasi ini menyimpan kunci privat ADB (files/shellbridge_adb.pk8), key lisensi, dan
++  preferensi perangkat. Semuanya terikat perangkat dan tidak boleh ikut backup.
++  (android:allowBackup="false" sudah mematikan backup; file ini lapisan kedua.)
+ -->
+ <full-backup-content>
+-    <!--
+-   <include domain="sharedpref" path="."/>
+-   <exclude domain="sharedpref" path="device.xml"/>
+--->
++    <exclude domain="root" path="." />
++    <exclude domain="file" path="." />
++    <exclude domain="database" path="." />
++    <exclude domain="sharedpref" path="." />
++    <exclude domain="external" path="." />
+ </full-backup-content>
+diff --git a/app/src/main/res/xml/data_extraction_rules.xml b/app/src/main/res/xml/data_extraction_rules.xml
+index 0c4f95c..57a8fb6 100644
+--- a/app/src/main/res/xml/data_extraction_rules.xml
++++ b/app/src/main/res/xml/data_extraction_rules.xml
+@@ -1,19 +1,18 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
+-   Sample data extraction rules file; uncomment and customize as necessary.
+-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
+-   for details.
+--->
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Tidak ada data yang boleh ikut cloud backup atau device transfer (kunci ADB & lisensi). -->
+ <data-extraction-rules>
+     <cloud-backup>
+-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
+-        <include .../>
+-        <exclude .../>
+-        -->
++        <exclude domain="root" path="." />
++        <exclude domain="file" path="." />
++        <exclude domain="database" path="." />
++        <exclude domain="sharedpref" path="." />
++        <exclude domain="external" path="." />
+     </cloud-backup>
+-    <!--
+     <device-transfer>
+-        <include .../>
+-        <exclude .../>
++        <exclude domain="root" path="." />
++        <exclude domain="file" path="." />
++        <exclude domain="database" path="." />
++        <exclude domain="sharedpref" path="." />
++        <exclude domain="external" path="." />
+     </device-transfer>
+-    -->
+ </data-extraction-rules>
+diff --git a/my-upload-key.jks b/my-upload-key.jks
+deleted file mode 100644
+index cae495b687e7a469ce217ac17eb98871e8ba64de..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+literal 2648
+zcma);S5y;-)`in3fglJ0X`u~B$AmU0MT#^HFhD{HMd=7gGhhfMkfC=3q=*oT22cWs
+zp^Tt{q5{&CJ`x2)YNU6;>%acHoOPe>eK_l^^X;?G<6Z|z=D>h}U?drO!U|PLG)vs$
+z0<r-qWat`%3|;w&7m#EY+J8taWe_sU-JiJNXXUbT{@VrP0D>rF7X6=42kHIG!NP@f
+zL~8vr!jOs(cv-gnT$jI6j62P+cw&sb)nfsM1A%0DKtKs3jFtWWFM^;f03?DHdM(im
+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
+
+diff --git a/public/assets/aistudio/google-services_1c714004.json b/public/assets/aistudio/google-services_1c714004.json
+deleted file mode 100644
+index 34ecf63..0000000
+--- a/public/assets/aistudio/google-services_1c714004.json
++++ /dev/null
+@@ -1,29 +0,0 @@
+-{
+-  "project_info": {
+-    "project_number": "783452707286",
+-    "project_id": "mizzx-prime",
+-    "storage_bucket": "mizzx-prime.firebasestorage.app"
+-  },
+-  "client": [
+-    {
+-      "client_info": {
+-        "mobilesdk_app_id": "1:783452707286:android:576b51419286444a3f2c77",
+-        "android_client_info": {
+-          "package_name": "id.mizzxproject.prime"
+-        }
+-      },
+-      "oauth_client": [],
+-      "api_key": [
+-        {
+-          "current_key": "AIzaSyDRaskdXkIpZPote2ooHFsiysGSPplybp8"
+-        }
+-      ],
+-      "services": {
+-        "appinvite_service": {
+-          "other_platform_oauth_client": []
+-        }
+-      }
+-    }
+-  ],
+-  "configuration_version": "1"
+-}
+\ No newline at end of file
+diff --git a/wireless.patch b/wireless.patch
+deleted file mode 100644
+index d993a5a..0000000
+--- a/wireless.patch
++++ /dev/null
+@@ -1,692 +0,0 @@
+-diff --git a/app/src/main/java/com/example/MainActivity.kt b/app/src/main/java/com/example/MainActivity.kt
+-index 5a7afc3..3568277 100644
+---- a/app/src/main/java/com/example/MainActivity.kt
+-+++ b/app/src/main/java/com/example/MainActivity.kt
+-@@ -97,6 +97,7 @@ import com.example.ui.navigation.ScriptsRoute
+- import com.example.ui.navigation.SettingsRoute
+- import com.example.ui.navigation.TerminalRoute
+- import com.example.ui.navigation.TopLevelDestination
+-+import com.example.ui.navigation.WirelessRoute
+- import com.example.ui.screens.ConnectScreen
+- import com.example.ui.screens.FeatureScreen
+- import com.example.ui.screens.GameSpaceScreen
+-@@ -105,6 +106,7 @@ import com.example.ui.screens.ProductsScreen
+- import com.example.ui.screens.ScriptsScreen
+- import com.example.ui.screens.SettingsScreen
+- import com.example.ui.screens.TerminalScreen
+-+import com.example.ui.screens.WirelessDebugScreen
+- import com.example.ui.theme.ShellBridgeTheme
+- 
+- class MainActivity : ComponentActivity() {
+-@@ -335,7 +337,32 @@ fun ShellBridgeApp(
+-                             onOpenShizukuApp = viewModel::openShizukuApp,
+-                             onNavigateToScripts = { navigateTo(ScriptsRoute) },
+-                             onNavigateToFeature = { navigateTo(FeatureRoute) },
+--                            onNavigateToProducts = { navController.navigate(ProductsRoute) { launchSingleTop = true } }
+-+                            onNavigateToProducts = { navController.navigate(ProductsRoute) { launchSingleTop = true } },
+-+                            onNavigateToWireless = { navController.navigate(WirelessRoute) { launchSingleTop = true } }
+-+                        )
+-+                    }
+-+
+-+                    composable<WirelessRoute> {
+-+                        val discovered by viewModel.discoveredServices.collectAsStateWithLifecycle()
+-+                        val discovering by viewModel.isDiscovering.collectAsStateWithLifecycle()
+-+                        val pairingUiState by viewModel.pairingState.collectAsStateWithLifecycle()
+-+                        val wirelessLog by viewModel.wirelessActivity.collectAsStateWithLifecycle()
+-+                        WirelessDebugScreen(
+-+                            connectionState = connectionState,
+-+                            services = discovered,
+-+                            isDiscovering = discovering,
+-+                            pairingState = pairingUiState,
+-+                            activity = wirelessLog,
+-+                            onBack = { navController.popBackStack() },
+-+                            onStartDiscovery = viewModel::startDiscovery,
+-+                            onRestartDiscovery = viewModel::restartDiscovery,
+-+                            onOpenDeveloperSettings = { viewModel.openDeveloperSettings(context) },
+-+                            onSendPairingNotification = { viewModel.sendPairingNotification(context) },
+-+                            onPair = viewModel::pairDevice,
+-+                            onConnect = viewModel::connectToAdb,
+-+                            onDisconnect = viewModel::disconnectAdb,
+-+                            onClearActivity = viewModel::clearWirelessActivity,
+-+                            onClearPairingState = viewModel::clearPairingState
+-                         )
+-                     }
+- 
+-diff --git a/app/src/main/java/com/example/adb/AdbMdnsDiscovery.kt b/app/src/main/java/com/example/adb/AdbMdnsDiscovery.kt
+-index c056319..ada3454 100644
+---- a/app/src/main/java/com/example/adb/AdbMdnsDiscovery.kt
+-+++ b/app/src/main/java/com/example/adb/AdbMdnsDiscovery.kt
+-@@ -71,6 +71,8 @@ class AdbMdnsDiscovery(context: Context) {
+-         pairingListener?.let { runCatching { nsdManager.stopServiceDiscovery(it) } }
+-         connectListener = null
+-         pairingListener = null
+-+        discoveredMap.clear()
+-+        publishList()
+-     }
+- 
+-     private fun createDiscoveryListener(kind: DiscoveredAdbService.ServiceKind): NsdManager.DiscoveryListener {
+-diff --git a/app/src/main/java/com/example/ui/ShellBridgeViewModel.kt b/app/src/main/java/com/example/ui/ShellBridgeViewModel.kt
+-index b5a5d48..56c66fd 100644
+---- a/app/src/main/java/com/example/ui/ShellBridgeViewModel.kt
+-+++ b/app/src/main/java/com/example/ui/ShellBridgeViewModel.kt
+-@@ -165,6 +165,22 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+-     private val _pairingState = MutableStateFlow<PairingUiState>(PairingUiState.Idle)
+-     val pairingState: StateFlow<PairingUiState> = _pairingState.asStateFlow()
+- 
+-+    // Log aktivitas proses debug nirkabel (discovery, pairing, koneksi) untuk layar Debug Nirkabel.
+-+    private val _wirelessActivity = MutableStateFlow<List<String>>(emptyList())
+-+    val wirelessActivity: StateFlow<List<String>> = _wirelessActivity.asStateFlow()
+-+    private var pairingNotificationArmed = false
+-+    private var lastLoggedPairingPort = 0
+-+    private var lastLoggedConnectEndpoint: String? = null
+-+
+-+    private fun logWireless(text: String) {
+-+        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+-+        _wirelessActivity.value = (_wirelessActivity.value + "[$time] $text").takeLast(200)
+-+    }
+-+
+-+    fun clearWirelessActivity() {
+-+        _wirelessActivity.value = emptyList()
+-+    }
+-+
+-     private val _terminalLines = MutableStateFlow<List<TerminalLine>>(
+-         listOf(
+-             TerminalLine(
+-@@ -350,12 +366,45 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+-                     PairingUiState.Error(message)
+-                 }
+-                 _snackbarEvents.tryEmit(message)
+-+                logWireless(
+-+                    if (success) "Pairing via notifikasi berhasil" else "Pairing via notifikasi gagal: $message"
+-+                )
+-+                if (success) {
+-+                    pairingNotificationArmed = false
+-+                    connectAfterPairing()
+-+                }
+-             }
+-         }
+- 
+-         // Auto-connect mDNS _adb-tls-connect._tcp if enabled and disconnected
+-         viewModelScope.launch {
+-             discoveredServices.collect { services ->
+-+                val pairingSvc = services.firstOrNull {
+-+                    it.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
+-+                }
+-+                if (pairingSvc == null) {
+-+                    lastLoggedPairingPort = 0
+-+                } else if (pairingSvc.port != lastLoggedPairingPort) {
+-+                    lastLoggedPairingPort = pairingSvc.port
+-+                    logWireless("Layanan pairing terdeteksi di ${pairingSvc.host}:${pairingSvc.port}")
+-+                    if (pairingNotificationArmed) {
+-+                        // Perbarui notifikasi supaya port otomatis terisi, user cukup ketik 6 digit kode.
+-+                        PairingNotificationHelper.showPairingPromptNotification(
+-+                            getApplication<Application>(),
+-+                            pairingSvc.host,
+-+                            pairingSvc.port
+-+                        )
+-+                    }
+-+                }
+-+                val connectSvc = services.firstOrNull {
+-+                    it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
+-+                }
+-+                val connectKey = connectSvc?.let { "${it.host}:${it.port}" }
+-+                if (connectKey != lastLoggedConnectEndpoint) {
+-+                    lastLoggedConnectEndpoint = connectKey
+-+                    if (connectKey != null) logWireless("Layanan koneksi terdeteksi di $connectKey")
+-+                }
+-+
+-                 val prefs = preferences.value
+-                 val conn = connectionState.value
+-                 if (prefs.autoConnectMdns && conn is AdbConnectionState.Disconnected) {
+-@@ -379,16 +428,50 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+-     fun restartDiscovery() {
+-         autoConnectedEndpoint = null
+-         mdnsDiscovery.stopDiscovery()
+--        // Shizuku owns the standard Wireless debugging startup flow.
+-+        mdnsDiscovery.startDiscovery()
+-+        logWireless("Memindai ulang layanan mDNS …")
+-         _snackbarEvents.tryEmit("Memindai layanan Wireless Debugging mDNS...")
+-     }
+- 
+-+    fun startDiscovery() {
+-+        if (!isDiscovering.value) {
+-+            mdnsDiscovery.startDiscovery()
+-+            logWireless("Mulai memindai layanan mDNS (pairing & koneksi)")
+-+        }
+-+    }
+-+
+-+    fun stopDiscovery() {
+-+        if (isDiscovering.value) {
+-+            mdnsDiscovery.stopDiscovery()
+-+            logWireless("Pemindaian mDNS dihentikan")
+-+        }
+-+    }
+-+
+-+    private fun connectAfterPairing() {
+-+        viewModelScope.launch {
+-+            repeat(12) {
+-+                if (connectionState.value is AdbConnectionState.Connected) return@launch
+-+                val endpoint = discoveredServices.value.firstOrNull {
+-+                    it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
+-+                }
+-+                if (endpoint != null) {
+-+                    connectToAdb(endpoint.host, endpoint.port)
+-+                    return@launch
+-+                }
+-+                delay(500L)
+-+            }
+-+            logWireless("Port koneksi belum terdeteksi. Hubungkan manual dari layar ini.")
+-+        }
+-+    }
+-+
+-     fun pairDevice(host: String, port: Int, pairingCode: String) {
+-         viewModelScope.launch {
+-             _pairingState.value = PairingUiState.Pairing(host, port)
+-+            logWireless("Pairing ke $host:$port …")
+-             when (val result = pairingClient.pair(host, port, pairingCode)) {
+-                 is AdbPairingClient.PairingResult.Success -> {
+-                     val msg = "Berhasil dipasangkan (${result.peerGuid}). Siap terhubung."
+-+                    logWireless("Pairing berhasil")
+-                     _pairingState.value = PairingUiState.Success(msg)
+-                     appendTerminalLine("[PAIR] $msg", TerminalLine.Kind.INFO)
+-                     _snackbarEvents.tryEmit(msg)
+-@@ -402,6 +485,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+-                 }
+-                 is AdbPairingClient.PairingResult.Failure -> {
+-                     _pairingState.value = PairingUiState.Error(result.reason)
+-+                    logWireless("Pairing gagal: ${result.reason}")
+-                     appendTerminalLine("[PAIR GAGAL] ${result.reason}", TerminalLine.Kind.STDERR)
+-                 }
+-             }
+-@@ -416,15 +500,18 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+-         viewModelScope.launch {
+-             preferencesManager.saveLastEndpoint(host, port)
+-             appendTerminalLine("Menghubungkan ke $host:$port via ADB TLS...", TerminalLine.Kind.INFO)
+-+            logWireless("Menghubungkan ke $host:$port …")
+-             val result = adbClient.connect(host, port)
+-             result.onSuccess { connected ->
+-                 val proto = if (connected.isTls) "TLS 1.3" else "TCP"
+-                 val model = connected.deviceModel.ifBlank { "Perangkat Android" }
+-                 val msg = "Terhubung ke $model ($proto) di ${connected.host}:${connected.port}"
+-                 appendTerminalLine(msg, TerminalLine.Kind.INFO)
+-+                logWireless(msg)
+-                 _snackbarEvents.tryEmit(msg)
+-             }.onFailure { err ->
+-                 val msg = err.message ?: "Koneksi gagal"
+-+                logWireless("Koneksi gagal: $msg")
+-                 appendTerminalLine("Koneksi gagal: $msg", TerminalLine.Kind.STDERR)
+-                 _snackbarEvents.tryEmit(msg)
+-             }
+-@@ -435,6 +522,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+-         executionJob?.cancel()
+-         adbClient.disconnect()
+-         appendTerminalLine("Sesi Wireless Debugging diputus.", TerminalLine.Kind.INFO)
+-+        logWireless("Sesi diputus")
+-     }
+- 
+-     fun setDarkTheme(enabled: Boolean) {
+-@@ -1593,11 +1681,21 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
+-         val pairingService = discoveredServices.value.firstOrNull {
+-             it.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
+-         }
+--        return PairingNotificationHelper.showPairingPromptNotification(
+-+        val shown = PairingNotificationHelper.showPairingPromptNotification(
+-             context = context,
+-             defaultHost = pairingService?.host ?: "127.0.0.1",
+-             defaultPort = pairingService?.port ?: 0
+-         )
+-+        if (shown) {
+-+            pairingNotificationArmed = true
+-+            logWireless(
+-+                if (pairingService != null) "Notifikasi pairing dikirim (port ${pairingService.port} terdeteksi)"
+-+                else "Notifikasi pairing dikirim. Buka dialog 'Pasangkan dengan kode', port terisi otomatis."
+-+            )
+-+        } else {
+-+            logWireless("Notifikasi tidak dapat dikirim (izin notifikasi belum diberikan)")
+-+        }
+-+        return shown
+-     }
+- 
+-     fun openDeveloperSettings(context: Context) {
+-diff --git a/app/src/main/java/com/example/ui/navigation/ShellBridgeRoutes.kt b/app/src/main/java/com/example/ui/navigation/ShellBridgeRoutes.kt
+-index 55ca5b8..51e36f0 100644
+---- a/app/src/main/java/com/example/ui/navigation/ShellBridgeRoutes.kt
+-+++ b/app/src/main/java/com/example/ui/navigation/ShellBridgeRoutes.kt
+-@@ -40,6 +40,9 @@ data object SettingsRoute
+- @Serializable
+- data object ProductsRoute
+- 
+-+@Serializable
+-+data object WirelessRoute
+-+
+- enum class TopLevelDestination(
+-     val route: Any,
+-     val label: String,
+-diff --git a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt b/app/src/main/java/com/example/ui/screens/ConnectScreen.kt
+-index 0bf54de..b4d7fd1 100644
+---- a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt
+-+++ b/app/src/main/java/com/example/ui/screens/ConnectScreen.kt
+-@@ -52,6 +52,7 @@ fun ConnectScreen(
+-     onNavigateToScripts: () -> Unit,
+-     onNavigateToFeature: () -> Unit,
+-     onNavigateToProducts: () -> Unit = {},
+-+    onNavigateToWireless: () -> Unit = {},
+-     modifier: Modifier = Modifier
+- ) {
+-     val statusText = when {
+-@@ -169,6 +170,38 @@ fun ConnectScreen(
+-                 }
+-             }
+- 
+-+            // Debug Nirkabel (Wireless ADB)
+-+            item {
+-+                Card(
+-+                    modifier = Modifier.fillMaxWidth().testTag("wireless_debug_card"),
+-+                    colors = CardDefaults.cardColors(
+-+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+-+                    ),
+-+                    shape = MaterialTheme.shapes.large
+-+                ) {
+-+                    Column(
+-+                        modifier = Modifier.padding(18.dp),
+-+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+-+                    ) {
+-+                        Text(
+-+                            text = "Debug Nirkabel",
+-+                            style = MaterialTheme.typography.titleMedium,
+-+                            fontWeight = FontWeight.SemiBold
+-+                        )
+-+                        Text(
+-+                            text = "Pairing & koneksi Wireless ADB dengan deteksi otomatis, notifikasi kode, dan log proses.",
+-+                            style = MaterialTheme.typography.bodySmall
+-+                        )
+-+                        OutlinedButton(
+-+                            onClick = onNavigateToWireless,
+-+                            modifier = Modifier.fillMaxWidth()
+-+                        ) {
+-+                            Text("Buka Debug Nirkabel", fontWeight = FontWeight.Bold)
+-+                        }
+-+                    }
+-+                }
+-+            }
+-+
+-             item {
+-                 DeviceInformationCard(keyFingerprint = null)
+-             }
+-diff --git a/app/src/main/java/com/example/ui/screens/WirelessDebugScreen.kt b/app/src/main/java/com/example/ui/screens/WirelessDebugScreen.kt
+-new file mode 100644
+-index 0000000..93a1703
+---- /dev/null
+-+++ b/app/src/main/java/com/example/ui/screens/WirelessDebugScreen.kt
+-@@ -0,0 +1,371 @@
+-+package com.example.ui.screens
+-+
+-+import android.Manifest
+-+import android.content.pm.PackageManager
+-+import android.os.Build
+-+import androidx.activity.compose.rememberLauncherForActivityResult
+-+import androidx.activity.result.contract.ActivityResultContracts
+-+import androidx.compose.foundation.layout.Arrangement
+-+import androidx.compose.foundation.layout.Column
+-+import androidx.compose.foundation.layout.PaddingValues
+-+import androidx.compose.foundation.layout.Row
+-+import androidx.compose.foundation.layout.fillMaxSize
+-+import androidx.compose.foundation.layout.fillMaxWidth
+-+import androidx.compose.foundation.layout.padding
+-+import androidx.compose.foundation.lazy.LazyColumn
+-+import androidx.compose.foundation.lazy.items
+-+import androidx.compose.material.icons.Icons
+-+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+-+import androidx.compose.material3.Button
+-+import androidx.compose.material3.Card
+-+import androidx.compose.material3.CardDefaults
+-+import androidx.compose.material3.Icon
+-+import androidx.compose.material3.IconButton
+-+import androidx.compose.material3.MaterialTheme
+-+import androidx.compose.material3.OutlinedButton
+-+import androidx.compose.material3.Text
+-+import androidx.compose.material3.TextButton
+-+import androidx.compose.runtime.Composable
+-+import androidx.compose.runtime.LaunchedEffect
+-+import androidx.compose.runtime.getValue
+-+import androidx.compose.runtime.mutableStateOf
+-+import androidx.compose.runtime.remember
+-+import androidx.compose.runtime.setValue
+-+import androidx.compose.ui.Alignment
+-+import androidx.compose.ui.Modifier
+-+import androidx.compose.ui.platform.LocalContext
+-+import androidx.compose.ui.text.font.FontFamily
+-+import androidx.compose.ui.text.font.FontWeight
+-+import androidx.compose.ui.unit.dp
+-+import androidx.compose.ui.unit.sp
+-+import androidx.core.content.ContextCompat
+-+import com.example.adb.AdbConnectionState
+-+import com.example.adb.DiscoveredAdbService
+-+import com.example.ui.PairingUiState
+-+
+-+/**
+-+ * Layar "Debug Nirkabel": satu tempat untuk seluruh proses Wireless Debugging
+-+ * (mDNS discovery -> pairing -> koneksi) beserta log aktivitasnya.
+-+ * Memakai sheet yang sudah ada: [WirelessPairingSheet] dan [ManualConnectSheet].
+-+ */
+-+@Composable
+-+fun WirelessDebugScreen(
+-+    connectionState: AdbConnectionState,
+-+    services: List<DiscoveredAdbService>,
+-+    isDiscovering: Boolean,
+-+    pairingState: PairingUiState,
+-+    activity: List<String>,
+-+    onBack: () -> Unit,
+-+    onStartDiscovery: () -> Unit,
+-+    onRestartDiscovery: () -> Unit,
+-+    onOpenDeveloperSettings: () -> Unit,
+-+    onSendPairingNotification: () -> Boolean,
+-+    onPair: (host: String, port: Int, code: String) -> Unit,
+-+    onConnect: (host: String, port: Int) -> Unit,
+-+    onDisconnect: () -> Unit,
+-+    onClearActivity: () -> Unit,
+-+    onClearPairingState: () -> Unit,
+-+    modifier: Modifier = Modifier
+-+) {
+-+    val context = LocalContext.current
+-+    val wirelessSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+-+
+-+    val pairingService = services.firstOrNull {
+-+        it.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
+-+    }
+-+    val connectService = services.firstOrNull {
+-+        it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
+-+    }
+-+
+-+    var showPairSheet by remember { mutableStateOf(false) }
+-+    var pairHost by remember { mutableStateOf("127.0.0.1") }
+-+    var pairPort by remember { mutableStateOf("") }
+-+    var pairCode by remember { mutableStateOf("") }
+-+
+-+    var showConnectSheet by remember { mutableStateOf(false) }
+-+    var manualHost by remember { mutableStateOf("127.0.0.1") }
+-+    var manualPort by remember { mutableStateOf(if (wirelessSupported) "" else "5555") }
+-+
+-+    LaunchedEffect(Unit) { onStartDiscovery() }
+-+
+-+    // Isi otomatis host/port dari hasil mDNS.
+-+    LaunchedEffect(pairingService?.host, pairingService?.port) {
+-+        pairingService?.let {
+-+            pairHost = it.host
+-+            pairPort = it.port.toString()
+-+        }
+-+    }
+-+    LaunchedEffect(connectService?.host, connectService?.port) {
+-+        connectService?.let {
+-+            manualHost = it.host
+-+            manualPort = it.port.toString()
+-+        }
+-+    }
+-+    LaunchedEffect(pairingState) {
+-+        if (pairingState is PairingUiState.Success) {
+-+            showPairSheet = false
+-+            pairCode = ""
+-+        }
+-+    }
+-+
+-+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+-+        ActivityResultContracts.RequestPermission()
+-+    ) { granted -> if (granted) onSendPairingNotification() }
+-+
+-+    fun sendNotification() {
+-+        val needPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+-+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+-+            PackageManager.PERMISSION_GRANTED
+-+        if (needPermission) {
+-+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+-+        } else {
+-+            onSendPairingNotification()
+-+        }
+-+    }
+-+
+-+    val connected = connectionState is AdbConnectionState.Connected
+-+    val statusTitle: String
+-+    val statusDetail: String
+-+    val statusColor = when (connectionState) {
+-+        is AdbConnectionState.Connected -> MaterialTheme.colorScheme.primary
+-+        is AdbConnectionState.Connecting -> MaterialTheme.colorScheme.tertiary
+-+        is AdbConnectionState.Error -> MaterialTheme.colorScheme.error
+-+        AdbConnectionState.Disconnected -> MaterialTheme.colorScheme.onSurfaceVariant
+-+    }
+-+    when (connectionState) {
+-+        is AdbConnectionState.Connected -> {
+-+            statusTitle = "Terhubung"
+-+            val model = connectionState.deviceModel.ifBlank { "Perangkat Android" }
+-+            val proto = if (connectionState.isTls) "TLS" else "TCP"
+-+            statusDetail = "$model • ${connectionState.host}:${connectionState.port} • $proto"
+-+        }
+-+        is AdbConnectionState.Connecting -> {
+-+            statusTitle = "Menghubungkan…"
+-+            statusDetail = "${connectionState.host}:${connectionState.port}"
+-+        }
+-+        is AdbConnectionState.Error -> {
+-+            statusTitle = "Gagal terhubung"
+-+            statusDetail = connectionState.message
+-+        }
+-+        AdbConnectionState.Disconnected -> {
+-+            statusTitle = "Belum terhubung"
+-+            statusDetail = "Ikuti langkah di bawah ini."
+-+        }
+-+    }
+-+
+-+    LazyColumn(
+-+        modifier = modifier.fillMaxSize(),
+-+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+-+        verticalArrangement = Arrangement.spacedBy(14.dp)
+-+    ) {
+-+        item {
+-+            Row(verticalAlignment = Alignment.CenterVertically) {
+-+                IconButton(onClick = onBack) {
+-+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali")
+-+                }
+-+                Text(
+-+                    text = "Debug Nirkabel",
+-+                    style = MaterialTheme.typography.titleLarge,
+-+                    fontWeight = FontWeight.Bold
+-+                )
+-+            }
+-+        }
+-+
+-+        // Status
+-+        item {
+-+            Card(
+-+                modifier = Modifier.fillMaxWidth(),
+-+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+-+                shape = MaterialTheme.shapes.large
+-+            ) {
+-+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+-+                    Text(statusTitle, style = MaterialTheme.typography.titleMedium, color = statusColor, fontWeight = FontWeight.Bold)
+-+                    Text(statusDetail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+-+                    Text(
+-+                        text = if (isDiscovering) "Pemindaian mDNS: aktif" else "Pemindaian mDNS: berhenti",
+-+                        style = MaterialTheme.typography.labelSmall,
+-+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+-+                    )
+-+                }
+-+            }
+-+        }
+-+
+-+        // Langkah
+-+        item {
+-+            Card(
+-+                modifier = Modifier.fillMaxWidth(),
+-+                colors = CardDefaults.cardColors(
+-+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+-+                ),
+-+                shape = MaterialTheme.shapes.large
+-+            ) {
+-+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+-+                    if (!wirelessSupported) {
+-+                        Text(
+-+                            "Android di bawah 11 tidak punya pairing kode. Jalankan 'adb tcpip 5555' lewat USB sekali, lalu pakai 'Hubungkan manual' ke 127.0.0.1:5555.",
+-+                            style = MaterialTheme.typography.bodySmall
+-+                        )
+-+                    } else {
+-+                        Text("1. Aktifkan Debugging nirkabel", fontWeight = FontWeight.SemiBold)
+-+                        OutlinedButton(onClick = onOpenDeveloperSettings, modifier = Modifier.fillMaxWidth()) {
+-+                            Text("Buka Opsi Developer")
+-+                        }
+-+
+-+                        Text("2. Pairing", fontWeight = FontWeight.SemiBold)
+-+                        Text(
+-+                            text = if (pairingService != null) {
+-+                                "Layanan pairing terdeteksi di ${pairingService.host}:${pairingService.port}"
+-+                            } else {
+-+                                "Buka 'Pasangkan perangkat dengan kode pairing' di Opsi Developer, port terisi otomatis."
+-+                            },
+-+                            style = MaterialTheme.typography.bodySmall,
+-+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+-+                        )
+-+                        Button(onClick = { sendNotification() }, modifier = Modifier.fillMaxWidth()) {
+-+                            Text("Pairing lewat notifikasi")
+-+                        }
+-+                        OutlinedButton(
+-+                            onClick = {
+-+                                onClearPairingState()
+-+                                showPairSheet = true
+-+                            },
+-+                            modifier = Modifier.fillMaxWidth()
+-+                        ) { Text("Pairing manual (split-screen)") }
+-+                    }
+-+
+-+                    Text(if (wirelessSupported) "3. Hubungkan" else "Hubungkan", fontWeight = FontWeight.SemiBold)
+-+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-+                        Button(
+-+                            enabled = connectService != null && !connected,
+-+                            onClick = { connectService?.let { onConnect(it.host, it.port) } },
+-+                            modifier = Modifier.weight(1f)
+-+                        ) { Text("Hubungkan otomatis") }
+-+                        OutlinedButton(
+-+                            onClick = { showConnectSheet = true },
+-+                            modifier = Modifier.weight(1f)
+-+                        ) { Text("Manual") }
+-+                    }
+-+                    if (connected) {
+-+                        OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
+-+                            Text("Putuskan sesi")
+-+                        }
+-+                    }
+-+                }
+-+            }
+-+        }
+-+
+-+        // Layanan terdeteksi
+-+        item {
+-+            Row(
+-+                modifier = Modifier.fillMaxWidth(),
+-+                verticalAlignment = Alignment.CenterVertically,
+-+                horizontalArrangement = Arrangement.SpaceBetween
+-+            ) {
+-+                Text("Layanan terdeteksi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+-+                TextButton(onClick = onRestartDiscovery) { Text("Pindai ulang") }
+-+            }
+-+        }
+-+        if (services.isEmpty()) {
+-+            item {
+-+                Text(
+-+                    "Belum ada layanan. Pastikan Debugging nirkabel aktif dan perangkat tersambung Wi-Fi.",
+-+                    style = MaterialTheme.typography.bodySmall,
+-+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+-+                )
+-+            }
+-+        } else {
+-+            items(services, key = { "${it.serviceType}:${it.serviceName}" }) { svc ->
+-+                val isPairing = svc.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
+-+                Card(
+-+                    modifier = Modifier.fillMaxWidth(),
+-+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+-+                ) {
+-+                    Row(
+-+                        modifier = Modifier.padding(14.dp),
+-+                        verticalAlignment = Alignment.CenterVertically,
+-+                        horizontalArrangement = Arrangement.SpaceBetween
+-+                    ) {
+-+                        Column(Modifier.weight(1f)) {
+-+                            Text(if (isPairing) "Pairing" else "Koneksi", fontWeight = FontWeight.SemiBold)
+-+                            Text("${svc.host}:${svc.port}", style = MaterialTheme.typography.bodySmall)
+-+                        }
+-+                        TextButton(onClick = {
+-+                            if (isPairing) {
+-+                                pairHost = svc.host
+-+                                pairPort = svc.port.toString()
+-+                                onClearPairingState()
+-+                                showPairSheet = true
+-+                            } else {
+-+                                onConnect(svc.host, svc.port)
+-+                            }
+-+                        }) { Text(if (isPairing) "Pasangkan" else "Hubungkan") }
+-+                    }
+-+                }
+-+            }
+-+        }
+-+
+-+        // Log aktivitas
+-+        item {
+-+            Row(
+-+                modifier = Modifier.fillMaxWidth(),
+-+                verticalAlignment = Alignment.CenterVertically,
+-+                horizontalArrangement = Arrangement.SpaceBetween
+-+            ) {
+-+                Text("Aktivitas proses", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+-+                TextButton(onClick = onClearActivity) { Text("Bersihkan") }
+-+            }
+-+        }
+-+        if (activity.isEmpty()) {
+-+            item {
+-+                Text(
+-+                    "Belum ada aktivitas.",
+-+                    style = MaterialTheme.typography.bodySmall,
+-+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+-+                )
+-+            }
+-+        } else {
+-+            items(activity.asReversed()) { line ->
+-+                Text(
+-+                    text = line,
+-+                    fontFamily = FontFamily.Monospace,
+-+                    fontSize = 12.sp,
+-+                    color = MaterialTheme.colorScheme.onSurface
+-+                )
+-+            }
+-+        }
+-+    }
+-+
+-+    if (showPairSheet) {
+-+        WirelessPairingSheet(
+-+            pairHost = pairHost,
+-+            pairPort = pairPort,
+-+            pairCode = pairCode,
+-+            pairingState = pairingState,
+-+            onPairHostChange = { pairHost = it },
+-+            onPairPortChange = { pairPort = it },
+-+            onPairCodeChange = { pairCode = it },
+-+            onPairSubmit = {
+-+                val port = pairPort.toIntOrNull()
+-+                if (port != null) onPair(pairHost.trim(), port, pairCode)
+-+            },
+-+            onDismiss = { showPairSheet = false }
+-+        )
+-+    }
+-+
+-+    if (showConnectSheet) {
+-+        ManualConnectSheet(
+-+            manualHost = manualHost,
+-+            manualPort = manualPort,
+-+            onManualHostChange = { manualHost = it },
+-+            onManualPortChange = { manualPort = it.filter(Char::isDigit) },
+-+            onConnectSubmit = {
+-+                val port = manualPort.toIntOrNull()
+-+                if (port != null) {
+-+                    onConnect(manualHost.trim(), port)
+-+                    showConnectSheet = false
+-+                }
+-+            },
+-+            onDismiss = { showConnectSheet = false }
+-+        )
+-+    }
+-+}
+-- 
+2.43.0
+

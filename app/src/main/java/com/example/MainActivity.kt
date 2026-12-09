@@ -198,7 +198,7 @@ private fun FirebaseAuthGate() {
                 }
             )
 
-            if (uid != null && currentUser != null) {
+            if (uid != null) {
                 LaunchedEffect(uid) {
                     val version = runCatching {
                         context.packageManager.getPackageInfo(context.packageName, 0).versionName
