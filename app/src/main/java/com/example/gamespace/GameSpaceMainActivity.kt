@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -311,20 +312,6 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-
-    val shellViewModel: ShellBridgeViewModel = viewModel()
-    val vmTelemetry by shellViewModel.gameTelemetry.collectAsStateWithLifecycle()
-    val vmInstalledApps by shellViewModel.installedGameApps.collectAsStateWithLifecycle()
-    val vmIsBoostingRam by shellViewModel.isBoostingRam.collectAsStateWithLifecycle()
-    val vmPreferences by shellViewModel.preferences.collectAsStateWithLifecycle()
-    val vmConnectionState by shellViewModel.connectionState.collectAsStateWithLifecycle()
-    val vmShizukuStatus by shellViewModel.shizukuStatus.collectAsStateWithLifecycle()
-    val vmFfInstalledGames by shellViewModel.ffInstalledGames.collectAsStateWithLifecycle()
-    val vmSensiPreset by shellViewModel.ffSensiPreset.collectAsStateWithLifecycle()
-    val vmSensiTargetPackage by shellViewModel.ffSensiTargetPackage.collectAsStateWithLifecycle()
-    val vmIsSensiExecuting by shellViewModel.isFfSensiExecuting.collectAsStateWithLifecycle()
-    val vmSensiProgressText by shellViewModel.ffSensiProgressText.collectAsStateWithLifecycle()
-    val vmLatestSensiRec by shellViewModel.latestFfSensiRecommendation.collectAsStateWithLifecycle()
 
     var pins by remember { mutableStateOf(PrimeStore.pins(activity)) }
     var overlayConfig by remember { mutableStateOf(PrimeStore.loadOverlayConfig(activity)) }
@@ -992,35 +979,53 @@ fun GameSpaceDashboard(
                     when (tab) {
                         "v2" -> ModeTabContent(globalProfile, onProfileChange, toggles, onToggleChange)
                         "v5" -> TweakTabContent(games, lastPlayed)
-                        "v6" -> ProToolsTabContent(
-                            games = games,
-                            lastPlayed = lastPlayed,
-                            gameTelemetry = vmTelemetry,
-                            installedApps = vmInstalledApps,
-                            isBoostingRam = vmIsBoostingRam,
-                            preferences = vmPreferences,
-                            isBridgeReady = (vmConnectionState is AdbConnectionState.Connected) || vmShizukuStatus.isReady,
-                            onBoostGameRam = shellViewModel::boostGameRam,
-                            onExecuteShellCommands = shellViewModel::executeShellCommands,
-                            onRunSingleShellCommand = { cmd -> shellViewModel.executeSingleCommandString(cmd).second },
-                            onSmartSwitchProfileChange = shellViewModel::setSmartSwitchProfile,
-                            onTouchBoostConfigChange = shellViewModel::setTouchBoostConfig,
-                            onFrozenPackagesChange = shellViewModel::setFrozenPackages,
-                            onGamingDnsPresetChange = shellViewModel::setGamingDnsPreset,
-                            ffInstalledGames = vmFfInstalledGames,
-                            sensiPreset = vmSensiPreset,
-                            sensiTargetPackage = vmSensiTargetPackage,
-                            isSensiExecuting = vmIsSensiExecuting,
-                            sensiProgressText = vmSensiProgressText,
-                            latestSensiRecommendation = vmLatestSensiRec,
-                            onRefreshFreeFireGames = { shellViewModel.refreshFreeFireGames(activity) },
-                            onSelectSensiPreset = shellViewModel::setSensiPreset,
-                            onSelectSensiTargetPackage = shellViewModel::setSensiTargetPackage,
-                            onSaveSensiRecommendation = shellViewModel::saveSensiRecommendation,
-                            onApplyFreeFireSensi = { shellViewModel.applyFreeFireSensiProfile(activity) },
-                            onRestoreFreeFireSensi = shellViewModel::restoreFreeFireSensiProfile,
-                            onCleanFreeFireCache = shellViewModel::cleanFreeFireGameCache
-                        )
+                        "v6" -> {
+                            val context = LocalContext.current
+                            val activity = context as? Activity
+                            val shellViewModel: ShellBridgeViewModel = viewModel()
+                            val vmTelemetry by shellViewModel.gameTelemetry.collectAsStateWithLifecycle()
+                            val vmInstalledApps by shellViewModel.installedApps.collectAsStateWithLifecycle()
+                            val vmIsBoostingRam by shellViewModel.isBoostingRam.collectAsStateWithLifecycle()
+                            val vmPreferences by shellViewModel.preferences.collectAsStateWithLifecycle()
+                            val vmConnectionState by shellViewModel.connectionState.collectAsStateWithLifecycle()
+                            val vmShizukuStatus by shellViewModel.shizukuStatus.collectAsStateWithLifecycle()
+                            val vmFfInstalledGames by shellViewModel.ffInstalledGames.collectAsStateWithLifecycle()
+                            val vmSensiPreset by shellViewModel.sensiPreset.collectAsStateWithLifecycle()
+                            val vmSensiTargetPackage by shellViewModel.sensiTargetPackage.collectAsStateWithLifecycle()
+                            val vmIsSensiExecuting by shellViewModel.isSensiExecuting.collectAsStateWithLifecycle()
+                            val vmSensiProgressText by shellViewModel.sensiProgressText.collectAsStateWithLifecycle()
+                            val vmLatestSensiRec by shellViewModel.latestSensiRecommendation.collectAsStateWithLifecycle()
+
+                            ProToolsTabContent(
+                                games = games,
+                                lastPlayed = lastPlayed,
+                                gameTelemetry = vmTelemetry,
+                                installedApps = vmInstalledApps,
+                                isBoostingRam = vmIsBoostingRam,
+                                preferences = vmPreferences,
+                                isBridgeReady = (vmConnectionState is AdbConnectionState.Connected) || vmShizukuStatus.isReady,
+                                onBoostGameRam = shellViewModel::boostGameRam,
+                                onExecuteShellCommands = shellViewModel::executeShellCommands,
+                                onRunSingleShellCommand = { cmd -> shellViewModel.executeSingleCommandString(cmd).second },
+                                onSmartSwitchProfileChange = shellViewModel::setSmartSwitchProfile,
+                                onTouchBoostConfigChange = shellViewModel::setTouchBoostConfig,
+                                onFrozenPackagesChange = shellViewModel::setFrozenPackages,
+                                onGamingDnsPresetChange = shellViewModel::setGamingDnsPreset,
+                                ffInstalledGames = vmFfInstalledGames,
+                                sensiPreset = vmSensiPreset,
+                                sensiTargetPackage = vmSensiTargetPackage,
+                                isSensiExecuting = vmIsSensiExecuting,
+                                sensiProgressText = vmSensiProgressText,
+                                latestSensiRecommendation = vmLatestSensiRec,
+                                onRefreshFreeFireGames = { activity?.let { shellViewModel.refreshFreeFireGames(it) } },
+                                onSelectSensiPreset = shellViewModel::setSensiPreset,
+                                onSelectSensiTargetPackage = shellViewModel::setSensiTargetPackage,
+                                onSaveSensiRecommendation = shellViewModel::saveSensiRecommendation,
+                                onApplyFreeFireSensi = { activity?.let { shellViewModel.applyFreeFireSensiProfile(it) } },
+                                onRestoreFreeFireSensi = shellViewModel::restoreFreeFireSensiProfile,
+                                onCleanFreeFireCache = shellViewModel::cleanFreeFireGameCache
+                            )
+                        }
                         "v3" -> HistoryTabContent(sessions, onClearHistory)
                         "v4" -> OverlayTabContent(overlayConfig, onOverlayConfigChange)
                         else -> GameTabContent(
