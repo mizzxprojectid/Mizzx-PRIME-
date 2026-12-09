@@ -16,11 +16,13 @@ plugins {
 val testAdmobAppId = "ca-app-pub-3940256099942544~3347511713"
 val testAdmobRewardedId = "ca-app-pub-3940256099942544/5224354917"
 val admobAppId: String =
-  listOf(findProperty("ADMOB_APP_ID") as String?, System.getenv("ADMOB_APP_ID"))
-    .firstOrNull { !it.isNullOrBlank() } ?: testAdmobAppId
+  providers.gradleProperty("ADMOB_APP_ID").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?: providers.environmentVariable("ADMOB_APP_ID").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?: testAdmobAppId
 val admobRewardedId: String =
-  listOf(findProperty("ADMOB_REWARDED_ID") as String?, System.getenv("ADMOB_REWARDED_ID"))
-    .firstOrNull { !it.isNullOrBlank() } ?: testAdmobRewardedId
+  providers.gradleProperty("ADMOB_REWARDED_ID").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?: providers.environmentVariable("ADMOB_REWARDED_ID").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?: testAdmobRewardedId
 
 android {
   namespace = "com.example"
