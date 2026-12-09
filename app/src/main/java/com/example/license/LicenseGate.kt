@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
@@ -229,6 +231,53 @@ fun LicenseScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Aktifkan")
+                }
+            }
+
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Belum punya key atau lisensi?",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Silakan order key/lisensi melalui WhatsApp. Device ID Anda akan otomatis disalin agar mudah ditempel di chat.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            clipboard(context).setPrimaryClip(
+                                ClipData.newPlainText("Device ID", deviceId)
+                            )
+                            val waIntent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse(LicenseConfig.ORDER_WHATSAPP_URL)
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching {
+                                context.startActivity(waIntent)
+                                Toast.makeText(
+                                    context,
+                                    "Device ID disalin, membuka WhatsApp…",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    "Tidak dapat membuka WhatsApp",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Chat, null, Modifier.size(18.dp))
+                        Text("  Order Key via WhatsApp")
+                    }
                 }
             }
         }
