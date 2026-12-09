@@ -1,22 +1,18 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Mizzx PRIME+
 
-# PRIME GAME
+Aplikasi Android (Kotlin + Jetpack Compose): pengoptimal game lewat Wireless ADB / Shizuku,
+dengan lisensi offline (Ed25519), AdMob, dan penghitung pengguna Firebase.
 
-This contains everything you need to run your app locally.
+## Menjalankan
+1. Buka folder ini di Android Studio, tunggu Gradle sync.
+2. Letakkan `google-services.json` milik Anda di `app/`.
+3. Jalankan varian `debug` (memakai ID AdMob uji dan `debug.keystore`).
 
-View your app in AI Studio: https://ai.studio/apps/ad0f83a9-3c2a-4051-9123-206ad6281dbb
+## Rilis (CI)
+Set GitHub Secrets: `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`,
+`GOOGLE_SERVICES_JSON_BASE64`, `ADMOB_APP_ID`, `ADMOB_REWARDED_ID`, `GOOGLE_WEB_CLIENT_ID`.
+Tanpa `KEYSTORE_BASE64`, APK memakai kunci sementara dan tidak boleh dirilis.
 
-## Run Locally
-
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
-
-
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+## Rahasia
+Jangan pernah commit `*.jks`, `*.keystore`, atau `.env`.
+Lihat `USER_STATS_SETUP.md` untuk Firebase.

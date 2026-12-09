@@ -48,7 +48,7 @@ jobs:
             echo "KEYSTORE_PATH=$RUNNER_TEMP/auto_release.jks" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
-            echo "Peringatan: KEYSTORE_BASE64 tidak diset; memakai keystore sementara khusus build CI ini."
+            echo "::warning::KEYSTORE_BASE64 tidak diset. APK ditandatangani kunci sementara: TIDAK bisa meng-update versi lama dan Google Sign-In akan gagal. Jangan dirilis."
           fi
 
       - name: Siapkan google-services.json dari Secrets (opsional)
@@ -63,6 +63,9 @@ jobs:
           else
             echo "Peringatan: google-services.json tidak ditemukan, build akan menggunakan passthrough."
           fi
+
+      - name: Unit test
+        run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build APK release
         env:

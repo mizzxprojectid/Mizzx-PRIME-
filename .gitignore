@@ -20,3 +20,6 @@ local.properties
 *-debug.log
 .aistudio/
 wireless.patch
+public/assets/aistudio/
+*.pk8
+/build/
