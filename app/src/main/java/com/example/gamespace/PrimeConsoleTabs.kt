@@ -110,6 +110,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ShellPackageLoader
+import com.example.ffsensi.model.FreeFirePackages
 import com.example.ui.theme.ApexEmerald
 import com.example.ui.theme.ApexEmeraldOn
 import com.example.ui.theme.DisplayFontFamily
@@ -668,34 +669,8 @@ fun ModeTabContent(
 @Composable
 fun TweakTabContent(
     games: List<GameItem>?,
-    lastPlayed: GameItem?,
-    gameTelemetry: GameHardwareTelemetry = GameHardwareTelemetry(),
-    installedApps: List<InstalledGameApp> = emptyList(),
-    isBoostingRam: Boolean = false,
-    preferences: WirelessPreferences = WirelessPreferences(),
-    isBridgeReady: Boolean = false,
-    onBoostGameRam: () -> Unit = {},
-    onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit = { _, _ -> },
-    onRunSingleShellCommand: suspend (String) -> String = { "" },
-    onSmartSwitchProfileChange: (SmartSwitchProfile) -> Unit = {},
-    onTouchBoostConfigChange: (TouchBoostConfig) -> Unit = {},
-    onFrozenPackagesChange: (Set<String>) -> Unit = {},
-    onGamingDnsPresetChange: (GamingDnsPreset) -> Unit = {},
-    ffInstalledGames: List<FreeFireApp> = emptyList(),
-    sensiPreset: SensiProfilePreset = SensiProfilePreset.SEIMBANG,
-    sensiTargetPackage: String = FreeFirePackages.FREE_FIRE,
-    isSensiExecuting: Boolean = false,
-    sensiProgressText: String? = null,
-    latestSensiRecommendation: SensitivityRecommendation? = null,
-    onRefreshFreeFireGames: () -> Unit = {},
-    onSelectSensiPreset: (SensiProfilePreset) -> Unit = {},
-    onSelectSensiTargetPackage: (String) -> Unit = {},
-    onSaveSensiRecommendation: (SensitivityRecommendation) -> Unit = {},
-    onApplyFreeFireSensi: () -> Unit = {},
-    onRestoreFreeFireSensi: () -> Unit = {},
-    onCleanFreeFireCache: () -> Unit = {}
+    lastPlayed: GameItem?
 ) {
-    var showTextureMenu by rememberSaveable { mutableStateOf(false) }
     val ctx = LocalContext.current
     val gameList = games.orEmpty()
     var selectedPkg by remember(gameList.size, lastPlayed?.pkg) {
@@ -713,24 +688,6 @@ fun TweakTabContent(
     var keepScreenOn by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.keepScreenOn(ctx, pkg) else false) }
     var smoothUi by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.smoothUi(ctx, pkg) else false) }
     var crosshair by remember { mutableStateOf(PrimeStore.loadCrosshairConfig(ctx)) }
-
-    if (showTextureMenu) {
-        BackHandler { showTextureMenu = false }
-        TextureTweakScreen(
-            targetGameName = activeGame?.name ?: "Game Target",
-            targetPackageName = pkg.ifEmpty { "com.mobile.legends" },
-            availableTargets = installedApps
-                .filter { it.isDetectedGame || it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES }
-                .map { TextureTarget(it.packageName, it.appName) },
-            onBack = { showTextureMenu = false },
-            onExecuteShellCommands = { commands, restartGame ->
-                onExecuteShellCommands(commands, restartGame)
-                showTextureMenu = false
-            },
-            executeShellAndGetOutput = onRunSingleShellCommand
-        )
-        return
-    }
 
     LazyColumn(
         modifier = Modifier
@@ -1015,13 +972,67 @@ fun TweakTabContent(
             }
         }
 
-        item(key = "gp_thermal_guard") {
-            ThermalGuardSection(
-                telemetry = gameTelemetry,
-                isBoostingRam = isBoostingRam,
-                onBoostRam = onBoostGameRam
-            )
-        }
+    }
+}
+
+@Composable
+fun ProToolsTabContent(
+    games: List<GameItem>?,
+    lastPlayed: GameItem?,
+    gameTelemetry: GameHardwareTelemetry = GameHardwareTelemetry(),
+    installedApps: List<InstalledGameApp> = emptyList(),
+    isBoostingRam: Boolean = false,
+    preferences: WirelessPreferences = WirelessPreferences(),
+    isBridgeReady: Boolean = false,
+    onBoostGameRam: () -> Unit = {},
+    onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit = { _, _ -> },
+    onRunSingleShellCommand: suspend (String) -> String = { "" },
+    onSmartSwitchProfileChange: (SmartSwitchProfile) -> Unit = {},
+    onTouchBoostConfigChange: (TouchBoostConfig) -> Unit = {},
+    onFrozenPackagesChange: (Set<String>) -> Unit = {},
+    onGamingDnsPresetChange: (GamingDnsPreset) -> Unit = {},
+    ffInstalledGames: List<FreeFireApp> = emptyList(),
+    sensiPreset: SensiProfilePreset = SensiProfilePreset.SEIMBANG,
+    sensiTargetPackage: String = FreeFirePackages.FREE_FIRE,
+    isSensiExecuting: Boolean = false,
+    sensiProgressText: String? = null,
+    latestSensiRecommendation: SensitivityRecommendation? = null,
+    onRefreshFreeFireGames: () -> Unit = {},
+    onSelectSensiPreset: (SensiProfilePreset) -> Unit = {},
+    onSelectSensiTargetPackage: (String) -> Unit = {},
+    onSaveSensiRecommendation: (SensitivityRecommendation) -> Unit = {},
+    onApplyFreeFireSensi: () -> Unit = {},
+    onRestoreFreeFireSensi: () -> Unit = {},
+    onCleanFreeFireCache: () -> Unit = {}
+) {
+    var showTextureMenu by rememberSaveable { mutableStateOf(false) }
+    val activeGame = games.orEmpty().firstOrNull { it.pkg == lastPlayed?.pkg } ?: games.orEmpty().firstOrNull()
+
+    if (showTextureMenu) {
+        BackHandler { showTextureMenu = false }
+        TextureTweakScreen(
+            targetGameName = activeGame?.name ?: "Game Target",
+            targetPackageName = activeGame?.pkg ?: "com.mobile.legends",
+            availableTargets = installedApps
+                .filter { it.isDetectedGame || it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES }
+                .map { TextureTarget(it.packageName, it.appName) },
+            onBack = { showTextureMenu = false },
+            onExecuteShellCommands = { commands, restartGame ->
+                onExecuteShellCommands(commands, restartGame)
+                showTextureMenu = false
+            },
+            executeShellAndGetOutput = onRunSingleShellCommand
+        )
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 760.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
         item(key = "gp_texture_tweak") {
             TextureFeatureMenuCard(
                 activeStatus = if (isBridgeReady) "Siap Digunakan" else "Shell Offline",
@@ -1066,6 +1077,13 @@ fun TweakTabContent(
                 config = preferences.touchBoost,
                 onConfigChange = onTouchBoostConfigChange,
                 onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+            )
+        }
+        item(key = "gp_thermal_guard") {
+            ThermalGuardSection(
+                telemetry = gameTelemetry,
+                isBoostingRam = isBoostingRam,
+                onBoostRam = onBoostGameRam
             )
         }
         item(key = "gp_dns_stabilizer") {

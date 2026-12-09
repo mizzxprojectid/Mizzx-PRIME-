@@ -37,7 +37,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Bolt
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Tune
@@ -83,7 +86,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -101,9 +103,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.adb.AdbConnectionState
 import com.example.ui.ShellBridgeViewModel
 import com.example.data.GamePerformanceProfile
-import com.example.ffsensi.model.FreeFireApp
-import com.example.ffsensi.model.SensiProfilePreset
-import com.example.ffsensi.model.SensitivityRecommendation
 import com.example.ffsensi.ui.SensiCalibratorDialog
 import com.example.ui.theme.ApexEmerald
 import com.example.ui.theme.ApexEmeraldBright
@@ -140,7 +139,7 @@ const val REGEN = 60_000L // 1 min per energy for demo / 30 mins for production
 
 // true  = setelah saklar MODE PRIME + intro, langsung masuk dashboard (tanpa layar Home/Launch kedua).
 // false = tampilkan lagi layar Home + energi/iklan + animasi Launch seperti semula.
-const val SKIP_HOME_SCREEN = false
+const val SKIP_HOME_SCREEN = true
 
 class EnergyManager(ctx: Context) {
     private val p = ctx.getSharedPreferences("gs1", 0)
@@ -313,7 +312,19 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-
+    val shellViewModel: ShellBridgeViewModel = viewModel()
+    val vmTelemetry by shellViewModel.gameTelemetry.collectAsStateWithLifecycle()
+    val vmInstalledApps by shellViewModel.installedGameApps.collectAsStateWithLifecycle()
+    val vmIsBoostingRam by shellViewModel.isBoostingRam.collectAsStateWithLifecycle()
+    val vmPreferences by shellViewModel.preferences.collectAsStateWithLifecycle()
+    val vmConnectionState by shellViewModel.connectionState.collectAsStateWithLifecycle()
+    val vmShizukuStatus by shellViewModel.shizukuStatus.collectAsStateWithLifecycle()
+    val vmFfInstalledGames by shellViewModel.ffInstalledGames.collectAsStateWithLifecycle()
+    val vmSensiPreset by shellViewModel.ffSensiPreset.collectAsStateWithLifecycle()
+    val vmSensiTargetPackage by shellViewModel.ffSensiTargetPackage.collectAsStateWithLifecycle()
+    val vmIsSensiExecuting by shellViewModel.isFfSensiExecuting.collectAsStateWithLifecycle()
+    val vmSensiProgressText by shellViewModel.ffSensiProgressText.collectAsStateWithLifecycle()
+    val vmLatestSensiRec by shellViewModel.latestFfSensiRecommendation.collectAsStateWithLifecycle()
 
     var pins by remember { mutableStateOf(PrimeStore.pins(activity)) }
     var overlayConfig by remember { mutableStateOf(PrimeStore.loadOverlayConfig(activity)) }
@@ -817,22 +828,6 @@ fun GameSpaceDashboard(
     onRefresh: () -> Unit,
     onExit: () -> Unit
 ) {
-    val ctx = LocalContext.current
-    val activity = ctx as? GameSpaceMainActivity ?: (ctx as Activity as GameSpaceMainActivity)
-    val shellViewModel: ShellBridgeViewModel = viewModel()
-    val vmTelemetry by shellViewModel.gameTelemetry.collectAsStateWithLifecycle()
-    val vmInstalledApps by shellViewModel.installedApps.collectAsStateWithLifecycle()
-    val vmIsBoostingRam by shellViewModel.isBoostingRam.collectAsStateWithLifecycle()
-    val vmPreferences by shellViewModel.preferences.collectAsStateWithLifecycle()
-    val vmConnectionState by shellViewModel.connectionState.collectAsStateWithLifecycle()
-    val vmShizukuStatus by shellViewModel.shizukuStatus.collectAsStateWithLifecycle()
-    val vmFfInstalledGames by shellViewModel.ffInstalledGames.collectAsStateWithLifecycle()
-    val vmSensiPreset by shellViewModel.sensiPreset.collectAsStateWithLifecycle()
-    val vmSensiTargetPackage by shellViewModel.sensiTargetPackage.collectAsStateWithLifecycle()
-    val vmIsSensiExecuting by shellViewModel.isSensiExecuting.collectAsStateWithLifecycle()
-    val vmSensiProgressText by shellViewModel.sensiProgressText.collectAsStateWithLifecycle()
-    val vmLatestSensiRec by shellViewModel.latestSensiRecommendation.collectAsStateWithLifecycle()
-
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -840,23 +835,23 @@ fun GameSpaceDashboard(
             .safeDrawingPadding()
     ) {
         NavigationRail(
-            modifier = Modifier.width(92.dp),
+            modifier = Modifier.width(88.dp),
             containerColor = PrimeSurfaceLow.copy(alpha = 0.92f),
             header = {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(top = 10.dp, bottom = 10.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(13.dp))
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
                             .background(ApexEmerald.copy(alpha = 0.12f))
-                            .border(1.dp, ApexEmerald.copy(alpha = 0.42f), RoundedCornerShape(13.dp)),
+                            .border(1.dp, ApexEmerald.copy(alpha = 0.42f), RoundedCornerShape(11.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        PrimeBrandMark(Modifier.size(28.dp))
+                        PrimeBrandMark(Modifier.size(24.dp))
                     }
                     Text(
                         text = "PRIME+",
@@ -869,11 +864,19 @@ fun GameSpaceDashboard(
                 }
             }
         ) {
-            RailTab(activeTab == "v1", "Game", Icons.Filled.SportsEsports, "game_prime_rail_game") { onTabChange("v1") }
-            RailTab(activeTab == "v2", "Mode", Icons.Filled.Tune, "game_prime_rail_mode") { onTabChange("v2") }
-            RailTab(activeTab == "v5", "Tweak", Icons.Filled.Speed, "game_prime_rail_tweak") { onTabChange("v5") }
-            RailTab(activeTab == "v3", "Riwayat", Icons.Filled.History, "game_prime_rail_history") { onTabChange("v3") }
-            RailTab(activeTab == "v4", "Overlay", Icons.Filled.Layers, "game_prime_rail_overlay") { onTabChange("v4") }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                RailTab(activeTab == "v1", "Game", Icons.Filled.SportsEsports, "game_prime_rail_game") { onTabChange("v1") }
+                RailTab(activeTab == "v2", "Mode", Icons.Filled.Tune, "game_prime_rail_mode") { onTabChange("v2") }
+                RailTab(activeTab == "v6", "Tools", Icons.Filled.RocketLaunch, "game_prime_rail_tools") { onTabChange("v6") }
+                RailTab(activeTab == "v5", "Tweak", Icons.Filled.Speed, "game_prime_rail_tweak") { onTabChange("v5") }
+                RailTab(activeTab == "v3", "Riwayat", Icons.Filled.History, "game_prime_rail_history") { onTabChange("v3") }
+                RailTab(activeTab == "v4", "Overlay", Icons.Filled.Layers, "game_prime_rail_overlay") { onTabChange("v4") }
+            }
         }
 
         VerticalDivider(
@@ -914,6 +917,7 @@ fun GameSpaceDashboard(
                         Text(
                             text = when (activeTab) {
                                 "v2" -> "CONSOLE HUD • PROFIL & OTOMATISASI"
+                                "v6" -> "CONSOLE HUD • PRO TOOLS & TUNING"
                                 "v5" -> "CONSOLE HUD • TWEAK LAYAR & BIDIKAN"
                                 "v3" -> "CONSOLE HUD • ANALITIK SESI"
                                 "v4" -> "CONSOLE HUD • OVERLAY REAL-TIME"
@@ -987,7 +991,8 @@ fun GameSpaceDashboard(
                 ) { tab ->
                     when (tab) {
                         "v2" -> ModeTabContent(globalProfile, onProfileChange, toggles, onToggleChange)
-                        "v5" -> TweakTabContent(
+                        "v5" -> TweakTabContent(games, lastPlayed)
+                        "v6" -> ProToolsTabContent(
                             games = games,
                             lastPlayed = lastPlayed,
                             gameTelemetry = vmTelemetry,
