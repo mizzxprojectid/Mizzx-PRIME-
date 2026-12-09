@@ -92,6 +92,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
     aidl = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
