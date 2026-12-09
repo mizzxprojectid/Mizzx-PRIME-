@@ -75,6 +75,7 @@ fun WirelessDebugScreen(
     onClearActivity: () -> Unit,
     onClearPairingState: () -> Unit,
     isConnecting: Boolean = false,
+    isPaired: Boolean = false,
     onStartAdbConnection: () -> Unit = {},
     onConnect: (host: String, port: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
@@ -230,7 +231,8 @@ fun WirelessDebugScreen(
                             isConnecting = isConnecting || connectionState is AdbConnectionState.Connecting,
                             isConnected = connected,
                             onStartPairingFlow = { onSendPairingNotification() },
-                            onStartAdbConnection = onStartAdbConnection
+                            onStartAdbConnection = onStartAdbConnection,
+                            isPaired = isPaired
                         )
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))

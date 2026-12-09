@@ -68,6 +68,7 @@ import com.example.tweak.TextureTweakManager
 import com.example.ui.components.BackgroundAppFreezerSection
 import com.example.ui.components.FreeFireSensiSection
 import com.example.ui.components.NetworkDnsStabilizerSection
+import com.example.ui.components.SensitivityXySection
 import com.example.ui.components.SmartSwitchDpiSection
 import com.example.ui.components.ThermalGuardSection
 import com.example.ui.components.TouchBoostSection
@@ -1058,6 +1059,12 @@ fun ProToolsTabContent(
                 config = preferences.touchBoost,
                 onConfigChange = onTouchBoostConfigChange,
                 onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+            )
+        }
+        item(key = "gp_sensitivity_xy") {
+            SensitivityXySection(
+                isShellConnected = isBridgeReady,
+                onExecuteShellCommands = onExecuteShellCommands
             )
         }
         item(key = "gp_thermal_guard") {

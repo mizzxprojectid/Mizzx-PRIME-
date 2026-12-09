@@ -86,7 +86,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -313,20 +312,6 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val shellViewModel: ShellBridgeViewModel = viewModel()
-    val vmTelemetry by shellViewModel.gameTelemetry.collectAsStateWithLifecycle()
-    val vmInstalledApps by shellViewModel.installedApps.collectAsStateWithLifecycle()
-    val vmIsBoostingRam by shellViewModel.isBoostingRam.collectAsStateWithLifecycle()
-    val vmPreferences by shellViewModel.preferences.collectAsStateWithLifecycle()
-    val vmConnectionState by shellViewModel.connectionState.collectAsStateWithLifecycle()
-    val vmShizukuStatus by shellViewModel.shizukuStatus.collectAsStateWithLifecycle()
-    val vmFfInstalledGames by shellViewModel.ffInstalledGames.collectAsStateWithLifecycle()
-    val vmSensiPreset by shellViewModel.sensiPreset.collectAsStateWithLifecycle()
-    val vmSensiTargetPackage by shellViewModel.sensiTargetPackage.collectAsStateWithLifecycle()
-    val vmIsSensiExecuting by shellViewModel.isSensiExecuting.collectAsStateWithLifecycle()
-    val vmSensiProgressText by shellViewModel.sensiProgressText.collectAsStateWithLifecycle()
-    val vmLatestSensiRec by shellViewModel.latestSensiRecommendation.collectAsStateWithLifecycle()
-
     var pins by remember { mutableStateOf(PrimeStore.pins(activity)) }
     var overlayConfig by remember { mutableStateOf(PrimeStore.loadOverlayConfig(activity)) }
     var sensiGame by remember { mutableStateOf<GameItem?>(null) }
@@ -484,6 +469,7 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
             )
             "launch" -> LaunchAnimationScreen { currentScreen = "gs" }
             else -> GameSpaceDashboard(
+                activity = activity,
                 activeTab = activeTab,
                 onTabChange = { activeTab = it },
                 globalProfile = globalProfile,
@@ -808,6 +794,7 @@ fun LaunchAnimationScreen(onComplete: () -> Unit) {
 
 @Composable
 fun GameSpaceDashboard(
+    activity: GameSpaceMainActivity,
     activeTab: String,
     onTabChange: (String) -> Unit,
     globalProfile: String,
@@ -829,8 +816,6 @@ fun GameSpaceDashboard(
     onRefresh: () -> Unit,
     onExit: () -> Unit
 ) {
-    // State ViewModel diambil di sini (instance sama dgn GameSpaceAppContainer karena scope Activity)
-    val activity = LocalContext.current as GameSpaceMainActivity
     val shellViewModel: ShellBridgeViewModel = viewModel()
     val vmTelemetry by shellViewModel.gameTelemetry.collectAsStateWithLifecycle()
     val vmInstalledApps by shellViewModel.installedApps.collectAsStateWithLifecycle()

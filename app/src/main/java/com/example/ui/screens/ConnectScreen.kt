@@ -2,7 +2,15 @@ package com.example.ui.screens
 
 import android.app.Activity
 import android.content.Intent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,8 +63,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +106,7 @@ fun ConnectScreen(
     onNavigateToFeature: () -> Unit,
     onNavigateToWireless: () -> Unit = {},
     isConnecting: Boolean = false,
+    isPaired: Boolean = false,
     onStartAdbConnection: () -> Unit = {},
     keyFingerprint: String? = null,
     onDisconnectAdb: () -> Unit = {},
@@ -222,6 +235,11 @@ fun ConnectScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+
+                        GamePrimeAnimatedBanner(
+                            isEngineReady = connectionLevel > 0,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
                         val context = LocalContext.current
                         val activity = context as? Activity
@@ -556,7 +574,8 @@ fun ConnectScreen(
                             isConnecting = isConnecting || wirelessConnectionState is AdbConnectionState.Connecting,
                             isConnected = wirelessActive,
                             onStartPairingFlow = onSendPairingNotification,
-                            onStartAdbConnection = onStartAdbConnection
+                            onStartAdbConnection = onStartAdbConnection,
+                            isPaired = isPaired
                         )
 
                         FilledTonalButton(
@@ -752,6 +771,197 @@ private fun BridgeStatusTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun GamePrimeAnimatedBanner(
+    isEngineReady: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "game_prime_banner")
+    val sweep by transition.animateFloat(
+        initialValue = -0.25f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "banner_sweep"
+    )
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "banner_pulse"
+    )
+    val wavePhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "banner_wave"
+    )
+
+    val primaryAccent = if (isEngineReady) ApexEmeraldBright else NeonCyan
+    val secondaryAccent = if (isEngineReady) NeonCyan else ApexEmerald
+
+    Surface(
+        modifier = modifier.height(78.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF071615),
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.horizontalGradient(
+                listOf(
+                    primaryAccent.copy(alpha = 0.25f + 0.3f * pulse),
+                    secondaryAccent.copy(alpha = 0.18f),
+                    primaryAccent.copy(alpha = 0.35f)
+                )
+            )
+        )
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+
+                // Grid cyber halus
+                val stepX = w / 10f
+                val stepY = h / 4f
+                for (i in 1 until 10) {
+                    drawLine(
+                        color = primaryAccent.copy(alpha = 0.06f),
+                        start = Offset(i * stepX, 0f),
+                        end = Offset(i * stepX, h),
+                        strokeWidth = 1f
+                    )
+                }
+                for (j in 1 until 4) {
+                    drawLine(
+                        color = primaryAccent.copy(alpha = 0.06f),
+                        start = Offset(0f, j * stepY),
+                        end = Offset(w, j * stepY),
+                        strokeWidth = 1f
+                    )
+                }
+
+                // Glow sudut kanan
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            primaryAccent.copy(alpha = 0.22f * pulse),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.86f, h * 0.5f),
+                        radius = h * 1.1f
+                    ),
+                    center = Offset(w * 0.86f, h * 0.5f),
+                    radius = h * 1.1f
+                )
+
+                // Gelombang telemetri performa
+                val wavePath = Path()
+                val baseY = h * 0.66f
+                val amp = h * 0.14f
+                val segments = 40
+                for (s in 0..segments) {
+                    val t = s / segments.toFloat()
+                    val x = w * t
+                    val y = baseY - kotlin.math.sin(t * 10f + wavePhase) * amp * (0.4f + 0.6f * kotlin.math.sin(t * Math.PI.toFloat()))
+                    if (s == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                }
+                drawPath(
+                    path = wavePath,
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            primaryAccent.copy(alpha = 0.75f),
+                            secondaryAccent.copy(alpha = 0.85f),
+                            Color.Transparent
+                        )
+                    ),
+                    style = Stroke(width = 2.4f, cap = StrokeCap.Round)
+                )
+
+                // Radar sweep cahaya bergerak
+                val sweepX = w * sweep
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            primaryAccent.copy(alpha = 0.16f),
+                            Color.Transparent
+                        ),
+                        startX = sweepX - w * 0.18f,
+                        endX = sweepX + w * 0.18f
+                    )
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(primaryAccent.copy(alpha = pulse))
+                        )
+                        Text(
+                            text = if (isEngineReady) "TURBO TELEMETRY • LIVE" else "PRIME CONSOLE • STANDBY",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                                fontSize = 10.sp
+                            ),
+                            color = primaryAccent
+                        )
+                    }
+                    Text(
+                        text = "FPS Boost • Touch Zero-Lag • Thermal Guard",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.sp
+                        ),
+                        color = Color.White.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = primaryAccent.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, primaryAccent.copy(alpha = 0.35f * pulse))
+                ) {
+                    Text(
+                        text = "PRIME+",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp
+                        ),
+                        color = primaryAccent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
         }
     }
 }

@@ -293,6 +293,13 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     private var lineIdCounter = 2L
     private var executionJob: Job? = null
     private var autoConnectedEndpoint: String? = null
+    private var activeConnectJob: Job? = null
+
+    private val _isWirelessPaired = MutableStateFlow(
+        application.getSharedPreferences("mizzx_adb_prefs", Context.MODE_PRIVATE)
+            .getBoolean("is_paired", false)
+    )
+    val isWirelessPaired: StateFlow<Boolean> = _isWirelessPaired.asStateFlow()
 
     init {
         val dao = ShellBridgeDatabase.getInstance(application).shellBridgeDao()
@@ -392,6 +399,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                     if (success) "Pairing via notifikasi berhasil" else "Pairing via notifikasi gagal: $message"
                 )
                 if (success) {
+                    _isWirelessPaired.value = true
                     pairingNotificationArmed = false
                     connectAfterPairing()
                 }
@@ -427,7 +435,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 // Koneksi otomatis ke layanan Debugging nirkabel yang terdeteksi.
                 val state = connectionState.value
                 val busy = state is AdbConnectionState.Connected || state is AdbConnectionState.Connecting
-                if (connectSvc != null && connectKey != null && !busy &&
+                if (connectSvc != null && connectKey != null && !busy && _isWirelessPaired.value &&
                     preferences.value.autoConnectMdns && connectKey != autoConnectedEndpoint
                 ) {
                     autoConnectedEndpoint = connectKey
@@ -501,6 +509,12 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             logWireless("Pairing ke $host:$port …")
             when (val result = pairingClient.pair(host, port, pairingCode)) {
                 is AdbPairingClient.PairingResult.Success -> {
+                    getApplication<Application>()
+                        .getSharedPreferences("mizzx_adb_prefs", Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean("is_paired", true)
+                        .apply()
+                    _isWirelessPaired.value = true
                     val msg = "Berhasil dipasangkan (${result.peerGuid}). Siap terhubung."
                     logWireless("Pairing berhasil")
                     _pairingState.value = PairingUiState.Success(msg)
@@ -529,32 +543,43 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
 
     fun startAutoAdbConnection() {
         if (adbClient.connectionState.value is AdbConnectionState.Connected) return
+        if (!_isWirelessPaired.value) {
+            _snackbarEvents.tryEmit(
+                "Belum pairing! Tekan 'Pairing' dan masukkan kode 6-digit terlebih dahulu sebelum Start."
+            )
+            return
+        }
 
         viewModelScope.launch {
             _isConnectingDialog.value = true
             try {
                 val context = getApplication<android.app.Application>()
-                val adbWifiEnabled = runCatching {
-                    Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0)
-                }.getOrDefault(0)
 
                 // Restart discovery bersih agar NsdManager memicu onServiceFound ulang
                 mdnsDiscovery.stopDiscovery()
                 delay(150L)
                 mdnsDiscovery.startDiscovery()
 
+                var activeHost = "127.0.0.1"
                 var activePort: Int? = null
                 var waited = 0
 
                 while (activePort == null && waited < 5000) {
                     if (adbClient.connectionState.value is AdbConnectionState.Connected) return@launch
 
-                    // 1. Cek hasil mDNS terbaru
+                    // 1. Cek hasil mDNS terbaru (cek 127.0.0.1 maupun host IP Wi-Fi)
                     val candidates = mdnsDiscovery.services.value.filter {
                         it.serviceType == DiscoveredAdbService.ServiceKind.TLS_CONNECT
                     }
                     for (svc in candidates) {
                         if (mdnsDiscovery.isEndpointReachable("127.0.0.1", svc.port)) {
+                            activeHost = "127.0.0.1"
+                            activePort = svc.port
+                            break
+                        } else if (svc.host.isNotBlank() && svc.host != "127.0.0.1" &&
+                            mdnsDiscovery.isEndpointReachable(svc.host, svc.port)
+                        ) {
+                            activeHost = svc.host
                             activePort = svc.port
                             break
                         }
@@ -562,17 +587,24 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
 
                     // 2. Cek port tersimpan dari sesi pairing/koneksi sebelumnya
                     if (activePort == null) {
-                        val savedPort = context
-                            .getSharedPreferences("mizzx_adb_prefs", android.content.Context.MODE_PRIVATE)
-                            .getInt("last_connect_port", 0)
-                        if (savedPort > 0 && mdnsDiscovery.isEndpointReachable("127.0.0.1", savedPort)) {
-                            activePort = savedPort
+                        val adbPrefs = context.getSharedPreferences("mizzx_adb_prefs", android.content.Context.MODE_PRIVATE)
+                        val savedPort = adbPrefs.getInt("last_connect_port", 0)
+                        val savedHost = adbPrefs.getString("last_connect_host", "127.0.0.1") ?: "127.0.0.1"
+                        if (savedPort > 0) {
+                            if (mdnsDiscovery.isEndpointReachable("127.0.0.1", savedPort)) {
+                                activeHost = "127.0.0.1"
+                                activePort = savedPort
+                            } else if (savedHost != "127.0.0.1" && mdnsDiscovery.isEndpointReachable(savedHost, savedPort)) {
+                                activeHost = savedHost
+                                activePort = savedPort
+                            }
                         }
                     }
 
                     // 3. Fallback pemindaian cepat socket lokal jika mDNS terlambat merespons
-                    if (activePort == null && waited >= 1500) {
+                    if (activePort == null && waited >= 1800) {
                         activePort = mdnsDiscovery.findLocalAdbConnectPort()
+                        if (activePort != null) activeHost = "127.0.0.1"
                     }
 
                     if (activePort == null) {
@@ -584,7 +616,9 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 if (adbClient.connectionState.value is AdbConnectionState.Connected) return@launch
 
                 if (activePort != null) {
-                    connectToAdb("127.0.0.1", activePort)
+                    autoConnectedEndpoint = "$activeHost:$activePort"
+                    connectToAdb(activeHost, activePort)
+                    activeConnectJob?.join()
                 } else {
                     _snackbarEvents.tryEmit(
                         "Layanan Debugging nirkabel tidak ditemukan. Coba matikan lalu nyalakan ulang sakelar Debugging nirkabel."
@@ -597,7 +631,13 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun connectToAdb(host: String, port: Int) {
-        viewModelScope.launch {
+        if (activeConnectJob?.isActive == true &&
+            (connectionState.value as? AdbConnectionState.Connecting)?.port == port
+        ) {
+            return
+        }
+        activeConnectJob?.cancel()
+        activeConnectJob = viewModelScope.launch {
             preferencesManager.saveLastEndpoint(host, port)
             appendTerminalLine("Menghubungkan ke $host:$port via ADB TLS...", TerminalLine.Kind.INFO)
             logWireless("Menghubungkan ke $host:$port …")
@@ -636,6 +676,14 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             result.onSuccess { connected ->
+                getApplication<Application>()
+                    .getSharedPreferences("mizzx_adb_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("is_paired", true)
+                    .putInt("last_connect_port", connected.port)
+                    .putString("last_connect_host", connected.host)
+                    .apply()
+                _isWirelessPaired.value = true
                 val proto = if (connected.isTls) "TLS 1.3" else "TCP"
                 val model = connected.deviceModel.ifBlank { "Perangkat Android" }
                 val msg = "Terhubung ke $model ($proto) di ${connected.host}:${connected.port}"
@@ -643,6 +691,17 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 logWireless(msg)
                 _snackbarEvents.tryEmit(msg)
             }.onFailure { err ->
+                val errText = err.message.orEmpty()
+                if (errText.contains("Pairing ulang", ignoreCase = true) ||
+                    errText.contains("CERTIFICATE_UNKNOWN", ignoreCase = true)
+                ) {
+                    getApplication<Application>()
+                        .getSharedPreferences("mizzx_adb_prefs", Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean("is_paired", false)
+                        .apply()
+                    _isWirelessPaired.value = false
+                }
                 val msg = (err.message ?: "Koneksi gagal") + hint
                 logWireless("Koneksi gagal: $msg")
                 appendTerminalLine("Koneksi gagal: $msg", TerminalLine.Kind.STDERR)
@@ -2199,12 +2258,19 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch(Dispatchers.IO) {
             adbClient.disconnect()
             keyManager.resetIdentity()
+            getApplication<Application>()
+                .getSharedPreferences("mizzx_adb_prefs", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("is_paired", false)
+                .apply()
+            _isWirelessPaired.value = false
             _keyFingerprint.value = keyManager.getCertificateFingerprint()
             _snackbarEvents.tryEmit("Identitas kunci RSA-2048 diperbarui. Silakan pasangkan ulang perangkat.")
         }
     }
 
     fun sendPairingNotification(context: Context): Boolean {
+        startDiscovery()
         val pairingService = discoveredServices.value.firstOrNull {
             it.serviceType == DiscoveredAdbService.ServiceKind.TLS_PAIRING
         }

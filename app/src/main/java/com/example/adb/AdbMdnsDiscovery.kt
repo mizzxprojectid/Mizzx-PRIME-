@@ -125,10 +125,32 @@ class AdbMdnsDiscovery(context: Context) {
 
     private fun createDiscoveryListener(kind: DiscoveredAdbService.ServiceKind): NsdManager.DiscoveryListener {
         return object : NsdManager.DiscoveryListener {
-            override fun onStartDiscoveryFailed(serviceType: String?, errorCode: Int) {}
+            override fun onStartDiscoveryFailed(serviceType: String?, errorCode: Int) {
+                runCatching { nsdManager.stopServiceDiscovery(this) }
+                if (kind == DiscoveredAdbService.ServiceKind.TLS_CONNECT) {
+                    connectListener = null
+                } else {
+                    pairingListener = null
+                }
+                if (connectListener == null && pairingListener == null) {
+                    _isDiscovering.value = false
+                    runCatching {
+                        if (multicastLock?.isHeld == true) multicastLock?.release()
+                    }
+                }
+            }
             override fun onStopDiscoveryFailed(serviceType: String?, errorCode: Int) {}
             override fun onDiscoveryStarted(serviceType: String?) {}
-            override fun onDiscoveryStopped(serviceType: String?) {}
+            override fun onDiscoveryStopped(serviceType: String?) {
+                if (kind == DiscoveredAdbService.ServiceKind.TLS_CONNECT) {
+                    connectListener = null
+                } else {
+                    pairingListener = null
+                }
+                if (connectListener == null && pairingListener == null) {
+                    _isDiscovering.value = false
+                }
+            }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 resolveService(serviceInfo, kind)

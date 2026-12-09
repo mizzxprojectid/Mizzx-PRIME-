@@ -546,12 +546,14 @@ fun ShellBridgeApp(
                     composable<ConnectRoute> {
                         val isConnecting by viewModel.isConnectingDialog.collectAsStateWithLifecycle()
                         val keyFingerprint by viewModel.keyFingerprint.collectAsStateWithLifecycle()
+                        val isWirelessPaired by viewModel.isWirelessPaired.collectAsStateWithLifecycle()
                         ConnectScreen(
                             shizukuStatus = shizukuStatus,
                             wirelessConnectionState = connectionState,
                             scriptsCount = scripts.size,
                             isExecuting = isExecuting,
                             isConnecting = isConnecting,
+                            isPaired = isWirelessPaired,
                             keyFingerprint = keyFingerprint,
                             onRequestShizukuPermission = viewModel::requestShizukuPermission,
                             onRefreshShizuku = viewModel::refreshShizukuStatus,
@@ -571,6 +573,7 @@ fun ShellBridgeApp(
                         val pairingUiState by viewModel.pairingState.collectAsStateWithLifecycle()
                         val wirelessLog by viewModel.wirelessActivity.collectAsStateWithLifecycle()
                         val isConnecting by viewModel.isConnectingDialog.collectAsStateWithLifecycle()
+                        val isWirelessPaired by viewModel.isWirelessPaired.collectAsStateWithLifecycle()
                         WirelessDebugScreen(
                             connectionState = connectionState,
                             services = discovered,
@@ -587,6 +590,7 @@ fun ShellBridgeApp(
                             onClearActivity = viewModel::clearWirelessActivity,
                             onClearPairingState = viewModel::clearPairingState,
                             isConnecting = isConnecting,
+                            isPaired = isWirelessPaired,
                             onStartAdbConnection = viewModel::startAutoAdbConnection,
                             onConnect = viewModel::connectToAdb
                         )

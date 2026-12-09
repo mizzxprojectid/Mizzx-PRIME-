@@ -873,6 +873,7 @@ fun WirelessDebuggingControlSection(
     isConnected: Boolean,
     onStartPairingFlow: () -> Unit,
     onStartAdbConnection: () -> Unit,
+    isPaired: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -969,11 +970,11 @@ fun WirelessDebuggingControlSection(
 
             Button(
                 onClick = {
-                    if (!isConnected) {
+                    if (isPaired && !isConnected) {
                         onStartAdbConnection()
                     }
                 },
-                enabled = !isConnecting && !isConnected,
+                enabled = isPaired && !isConnecting && !isConnected,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
                 modifier = Modifier
                     .weight(1f)
@@ -992,6 +993,14 @@ fun WirelessDebuggingControlSection(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+
+        if (!isPaired && !isConnected) {
+            Text(
+                text = "Lakukan Pairing dan masukkan kode 6-digit terlebih dahulu sebelum menekan Start.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.tertiary
+            )
         }
     }
 

@@ -83,7 +83,11 @@ import com.example.tweak.TextureTweakManager
 import com.example.ui.components.BackgroundAppFreezerSection
 import com.example.ui.components.FpsMiniSparkline
 import com.example.ui.components.FreeFireSensiSection
+import com.example.ui.components.AnimationSnappinessSection
+import com.example.ui.components.ArtCompilerSection
 import com.example.ui.components.HyperBoostUltraSection
+import com.example.ui.components.PerformanceRefreshSection
+import com.example.ui.components.SensitivityXySection
 import com.example.ui.components.NetworkDnsStabilizerSection
 import com.example.ui.components.SmartSwitchDpiSection
 import com.example.ui.components.ThermalGuardSection
@@ -230,6 +234,32 @@ fun FeatureScreen(
                                             false
                                         )
                                     }
+                                )
+                            }
+                            item(key = "art_native_compiler") {
+                                ArtCompilerSection(
+                                    isShellConnected = isBridgeReady,
+                                    installedApps = installedApps,
+                                    onRunSingleShellCommand = onRunSingleShellCommand
+                                )
+                            }
+                            item(key = "performance_refresh_lock") {
+                                PerformanceRefreshSection(
+                                    isShellConnected = isBridgeReady,
+                                    currentRefreshRateHz = fpsMetrics.refreshRateHz,
+                                    onExecuteShellCommands = onExecuteShellCommands
+                                )
+                            }
+                            item(key = "animation_snappiness") {
+                                AnimationSnappinessSection(
+                                    isShellConnected = isBridgeReady,
+                                    onExecuteShellCommands = onExecuteShellCommands
+                                )
+                            }
+                            item(key = "sensitivity_xy") {
+                                SensitivityXySection(
+                                    isShellConnected = isBridgeReady,
+                                    onExecuteShellCommands = onExecuteShellCommands
                                 )
                             }
                         }

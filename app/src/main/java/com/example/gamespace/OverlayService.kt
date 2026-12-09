@@ -399,18 +399,56 @@ class OverlayService : Service() {
         telemetryCard.addView(alert)
         panelView.addView(telemetryCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) })
 
-        // Kontainer Scroll agar nyaman di mode Landscape maupun Portrait
-        val maxBodyHeight = (minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) * 0.68f).roundToInt()
+        // Tab Switcher ringkas (Kontrol | Tools | Shell) agar tidak penuh
+        val kontrolContainer = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.VISIBLE
+        }
+        val toolsContainer = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val shellContainer = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+
+        lateinit var tabKontrolBtn: TextView
+        lateinit var tabToolsBtn: TextView
+        lateinit var tabShellBtn: TextView
+
+        fun selectOverlayTab(index: Int) {
+            kontrolContainer.visibility = if (index == 0) View.VISIBLE else View.GONE
+            toolsContainer.visibility = if (index == 1) View.VISIBLE else View.GONE
+            shellContainer.visibility = if (index == 2) View.VISIBLE else View.GONE
+            styleToggle(tabKontrolBtn, index == 0, GREEN)
+            styleToggle(tabToolsBtn, index == 1, CYAN)
+            styleToggle(tabShellBtn, index == 2, GOLD)
+            if (index != 2) setWindowFocusable(false)
+        }
+
+        val tabRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(7), 0, dp(2))
+        }
+        tabKontrolBtn = chip("Kontrol") { selectOverlayTab(0) }
+        tabToolsBtn = chip("Tools") { selectOverlayTab(1) }
+        tabShellBtn = chip("Shell") { selectOverlayTab(2) }
+        styleToggle(tabKontrolBtn, true, GREEN)
+        tabRow.addView(tabKontrolBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        tabRow.addView(tabToolsBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        tabRow.addView(tabShellBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        panelView.addView(tabRow)
+
         val bodyScroll = ScrollView(ctx).apply {
             isVerticalScrollBarEnabled = false
         }
         val bodyCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(6), 0, dp(2))
         }
 
-        // Kontrol Cepat (Grid 3 kolom x 2 baris)
-        bodyCol.addView(sectionLabel("KONTROL CEPAT"))
-
+        // ---------- TAB 1: KONTROL CEPAT ----------
         val row1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val aimBtn = chip("Aim") { quickToggleCrosshair() }
         val dndBtn = chip("DND") { quickToggleDnd() }
@@ -419,7 +457,7 @@ class OverlayService : Service() {
         row1.addView(chip("RAM") { quickCleanRam() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row1.addView(aimBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         row1.addView(dndBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        bodyCol.addView(row1)
+        kontrolContainer.addView(row1)
 
         val row2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val saverBtn = chip("Hemat") { quickSaverProfile() }
@@ -427,24 +465,14 @@ class OverlayService : Service() {
         row2.addView(saverBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row2.addView(chip("Shot") { quickScreenshot() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         row2.addView(chip("Keluar", danger = true) { exitGame() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        bodyCol.addView(row2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        kontrolContainer.addView(row2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
 
-        // Alat Lanjutan: Toggle DPI & Terminal
-        bodyCol.addView(sectionLabel("ALAT & SHELL"))
-        val toolsRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        val dpiToggle = chip("DPI ▾") {
+        val dpiToggle = chip("Atur DPI ▾") {
             val next = dpiBarView?.visibility != View.VISIBLE
             dpiBarView?.visibility = if (next) View.VISIBLE else View.GONE
         }
-        val termToggle = chip(">_ Terminal") {
-            val next = termBoxView?.visibility != View.VISIBLE
-            termBoxView?.visibility = if (next) View.VISIBLE else View.GONE
-        }
-        toolsRow.addView(dpiToggle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        toolsRow.addView(termToggle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        bodyCol.addView(toolsRow)
+        kontrolContainer.addView(dpiToggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
 
-        // Bagian DPI (terlipat secara default)
         val dpiBar = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -492,12 +520,137 @@ class OverlayService : Service() {
             addView(dpiChips)
         }
         dpiBar.addView(dpiScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        bodyCol.addView(dpiBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        kontrolContainer.addView(dpiBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
 
-        // Bagian Terminal Mini (terlipat secara default)
+        bodyCol.addView(kontrolContainer)
+
+        // ---------- TAB 2: TOOLS GAMING (Semua fitur Tools kecuali Thermal Guard & Tekstur) ----------
+        val boostToolsRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        boostToolsRow.addView(
+            chip("HyperBoost") {
+                runOverlayToolCommand(
+                    "HyperBoost Ultra",
+                    "settings put system pointer_speed 7; settings put secure long_press_timeout 180; cmd power set-fixed-performance-mode-enabled true; pm trim-caches 999G"
+                )
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        boostToolsRow.addView(
+            chip("ART Speed") {
+                val pkg = gamePkg ?: detectedGamePkg
+                val cmd = if (!pkg.isNullOrBlank()) {
+                    "cmd package compile -m speed-profile -f $pkg"
+                } else {
+                    "cmd package bg-dexopt-job"
+                }
+                runOverlayToolCommand("ART Native Compiler", cmd)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) }
+        )
+        boostToolsRow.addView(
+            chip("Freeze BG") {
+                runOverlayToolCommand(
+                    "Background Freezer",
+                    "am kill-all; pm trim-caches 999G"
+                )
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) }
+        )
+        toolsContainer.addView(boostToolsRow)
+
+        val subToolBars = mutableListOf<LinearLayout>()
+        fun makeSubBar(items: List<Pair<String, () -> Unit>>): LinearLayout {
+            val bar = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                visibility = View.GONE
+            }
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            items.forEachIndexed { idx, (label, action) ->
+                row.addView(
+                    chip(label) { action() },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        if (idx > 0) marginStart = dp(4)
+                    }
+                )
+            }
+            val hsv = HorizontalScrollView(ctx).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(row)
+            }
+            bar.addView(hsv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            subToolBars.add(bar)
+            return bar
+        }
+
+        fun toggleSubBar(target: LinearLayout) {
+            val willShow = target.visibility != View.VISIBLE
+            subToolBars.forEach { it.visibility = View.GONE }
+            if (willShow) target.visibility = View.VISIBLE
+        }
+
+        val sensiXyBar = makeSubBar(
+            listOf(
+                "1:1" to { runOverlayToolCommand("Sensi X+Y 1:1", "settings put system pointer_speed 3; settings put secure long_press_timeout 220") },
+                "HS Drag" to { runOverlayToolCommand("Sensi X+Y Headshot", "settings put system pointer_speed 5; settings put secure long_press_timeout 160; settings put secure multi_press_timeout 160") },
+                "Flick" to { runOverlayToolCommand("Sensi X+Y Flick", "settings put system pointer_speed 5; settings put secure long_press_timeout 170") },
+                "Ultra" to { runOverlayToolCommand("Sensi X+Y Ultra", "settings put system pointer_speed 7; settings put secure long_press_timeout 120; settings put secure multi_press_timeout 120") },
+                "Reset" to { runOverlayToolCommand("Reset Sensi X+Y", "settings put system pointer_speed 0; settings put secure long_press_timeout 400") }
+            )
+        )
+        val touchBar = makeSubBar(
+            listOf(
+                "Normal" to { runOverlayToolCommand("Touch Normal", "settings put system pointer_speed 0; settings put secure long_press_timeout 400") },
+                "Fast" to { runOverlayToolCommand("Touch Fast", "settings put system pointer_speed 4; settings put secure long_press_timeout 200") },
+                "Pro" to { runOverlayToolCommand("Touch Pro", "settings put system pointer_speed 7; settings put secure long_press_timeout 150") }
+            )
+        )
+        val hzPerfBar = makeSubBar(
+            listOf(
+                "Perf ON" to { runOverlayToolCommand("Fixed Perf ON", "cmd power set-fixed-performance-mode-enabled true") },
+                "60Hz" to { runOverlayToolCommand("Lock 60Hz", "settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 60.0") },
+                "90Hz" to { runOverlayToolCommand("Lock 90Hz", "settings put system min_refresh_rate 90.0; settings put system peak_refresh_rate 90.0") },
+                "120Hz" to { runOverlayToolCommand("Lock 120Hz", "settings put system min_refresh_rate 120.0; settings put system peak_refresh_rate 120.0") },
+                "Auto" to { runOverlayToolCommand("Reset Hz & Perf", "cmd power set-fixed-performance-mode-enabled false; settings delete system min_refresh_rate; settings delete system peak_refresh_rate") }
+            )
+        )
+        val dnsBar = makeSubBar(
+            listOf(
+                "1.1.1.1" to { runOverlayToolCommand("DNS Cloudflare", "settings put global private_dns_mode hostname; settings put global private_dns_specifier one.one.one.one") },
+                "8.8.8.8" to { runOverlayToolCommand("DNS Google", "settings put global private_dns_mode hostname; settings put global private_dns_specifier dns.google") },
+                "AdGuard" to { runOverlayToolCommand("DNS AdGuard", "settings put global private_dns_mode hostname; settings put global private_dns_specifier dns.adguard.com") },
+                "Auto" to { runOverlayToolCommand("DNS Auto", "settings put global private_dns_mode opportunistic") }
+            )
+        )
+        val animBar = makeSubBar(
+            listOf(
+                "0.0x" to { runOverlayToolCommand("Animasi 0.0x", "settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.0") },
+                "0.5x" to { runOverlayToolCommand("Animasi 0.5x", "settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5") },
+                "1.0x" to { runOverlayToolCommand("Animasi 1.0x", "settings put global window_animation_scale 1.0; settings put global transition_animation_scale 1.0; settings put global animator_duration_scale 1.0") }
+            )
+        )
+
+        val toolsRow2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        toolsRow2.addView(chip("Sensi X+Y ▾") { toggleSubBar(sensiXyBar) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        toolsRow2.addView(chip("Touch ▾") { toggleSubBar(touchBar) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        toolsRow2.addView(chip("Hz & Perf ▾") { toggleSubBar(hzPerfBar) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        toolsContainer.addView(toolsRow2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+
+        val toolsRow3 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        toolsRow3.addView(chip("DNS ▾") { toggleSubBar(dnsBar) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        toolsRow3.addView(chip("Anim ▾") { toggleSubBar(animBar) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        toolsContainer.addView(toolsRow3, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+
+        subToolBars.forEach { bar ->
+            toolsContainer.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        }
+
+        bodyCol.addView(toolsContainer)
+
+        // ---------- TAB 3: SHELL / TERMINAL MINI ----------
         val termBox = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
+            visibility = View.VISIBLE
         }
         termBoxView = termBox
 
@@ -514,19 +667,19 @@ class OverlayService : Service() {
             addView(outTv)
         }
         outputScroll = scroll
-        termBox.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(5) })
+        termBox.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(88)))
 
-        val edit = EditText(ctx).apply {
-            hint = "shell > perintah"
+        val cmdRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val cmdInput = EditText(ctx).apply {
+            hint = "perintah shell…"
             setHintTextColor(MUTED)
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9.5f))
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10.5f))
             typeface = Typeface.MONOSPACE
             setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_SEND
             background = roundedBg(FIELD_BG, 7, Color.argb(85, 255, 255, 255))
-            setPadding(dp(7), dp(4), dp(7), dp(4))
+            setPadding(dp(7), dp(5), dp(7), dp(5))
             setOnTouchListener { v, ev ->
                 if (ev.action == MotionEvent.ACTION_DOWN) setWindowFocusable(true)
                 v.onTouchEvent(ev)
@@ -538,32 +691,34 @@ class OverlayService : Service() {
                 } else false
             }
         }
-        input = edit
-        termBox.addView(edit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        input = cmdInput
+        cmdRow.addView(cmdInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        cmdRow.addView(
+            chip("Run") { submitCommand() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
+        )
+        cmdRow.addView(
+            chip("Stop", danger = true) { stopRunning() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
+        )
+        termBox.addView(cmdRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
 
-        val termBtns = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        termBtns.addView(chip("Run") { submitCommand() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        termBtns.addView(chip(".sh") { pickScript() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3) })
-        termBtns.addView(chip("Stop") { stopRunning() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3) })
-        termBtns.addView(chip("Clear") { output.setLength(0); outputText?.text = ""; statusLine?.text = "Siap" }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(3) })
-        termBox.addView(termBtns, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
-
-        bodyCol.addView(termBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-
-        // Baris status ringkas di bawah sidebar
         val statusTv = TextView(ctx).apply {
             setTextColor(CYAN)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9f))
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
             text = "Siap"
-            setPadding(0, dp(6), 0, 0)
+            setPadding(0, dp(5), 0, 0)
         }
         statusLine = statusTv
-        bodyCol.addView(statusTv)
+
+        shellContainer.addView(termBox)
+        shellContainer.addView(statusTv)
+        bodyCol.addView(shellContainer)
 
         bodyScroll.addView(bodyCol)
-        panelView.addView(bodyScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxBodyHeight).apply { topMargin = dp(4) })
+        panelView.addView(bodyScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
 
         panel = panelView
         rootView.addView(panelView)
@@ -943,21 +1098,21 @@ class OverlayService : Service() {
         root?.background?.alpha = bgAlpha
     }
 
+    private fun styleToggle(view: TextView?, active: Boolean, activeColor: Int) {
+        view ?: return
+        view.setTextColor(if (active) Color.rgb(10, 14, 20) else Color.WHITE)
+        view.background = roundedBg(
+            if (active) activeColor else CHIP_BG,
+            8,
+            if (active) activeColor else Color.argb(85, 155, 155, 168)
+        )
+    }
+
     private fun updateToggleChipStates() {
         val aimOn = PrimeStore.loadCrosshairConfig(this).enabled
         val nm = getSystemService(NotificationManager::class.java)
         val dndOn = nm != null && nm.isNotificationPolicyAccessGranted &&
             nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
-
-        fun styleToggle(view: TextView?, active: Boolean, activeColor: Int) {
-            view ?: return
-            view.setTextColor(if (active) Color.rgb(10, 14, 20) else Color.WHITE)
-            view.background = roundedBg(
-                if (active) activeColor else CHIP_BG,
-                8,
-                if (active) activeColor else Color.argb(85, 155, 155, 168)
-            )
-        }
 
         styleToggle(aimChip, aimOn, GREEN)
         styleToggle(dndChip, dndOn, CYAN)
@@ -965,6 +1120,26 @@ class OverlayService : Service() {
     }
 
     // ---------- Tombol cepat ----------
+
+    private fun runOverlayToolCommand(label: String, command: String) {
+        val sh = shell ?: return
+        if (runJob?.isActive == true) {
+            Toast.makeText(this, "Masih ada proses berjalan…", Toast.LENGTH_SHORT).show()
+            return
+        }
+        appendOutput("▶ $label…\n")
+        runJob = scope.launch {
+            try {
+                collectToOutput(sh.runCommand(command))
+                Toast.makeText(this@OverlayService, "$label diterapkan", Toast.LENGTH_SHORT).show()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                appendOutput("Error: ${e.message}\n")
+                Toast.makeText(this@OverlayService, "Gagal: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     private fun quickCleanRam() {
         scope.launch {

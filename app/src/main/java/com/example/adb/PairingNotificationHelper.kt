@@ -159,7 +159,12 @@ class PairingReplyReceiver : BroadcastReceiver() {
                 val pairingClient = AdbPairingClient(keyManager)
                 when (val result = pairingClient.pair(defaultHost, port, code)) {
                     is AdbPairingClient.PairingResult.Success -> {
-                        val msg = "Terpasang dengan ${result.peerGuid}. Silakan sambungkan ke port koneksi."
+                        context.applicationContext
+                            .getSharedPreferences("mizzx_adb_prefs", Context.MODE_PRIVATE)
+                            .edit()
+                            .putBoolean("is_paired", true)
+                            .apply()
+                        val msg = "Terpasang dengan ${result.peerGuid}. Silakan tekan Start untuk menyambungkan."
                         PairingNotificationHelper.updateNotificationResult(context, true, msg)
                         PairingNotificationHelper.emitFeedback(true, msg)
                     }
