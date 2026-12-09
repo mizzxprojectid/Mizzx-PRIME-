@@ -83,6 +83,7 @@ import com.example.tweak.TextureTweakManager
 import com.example.ui.components.BackgroundAppFreezerSection
 import com.example.ui.components.FpsMiniSparkline
 import com.example.ui.components.FreeFireSensiSection
+import com.example.ui.components.HyperBoostUltraSection
 import com.example.ui.components.NetworkDnsStabilizerSection
 import com.example.ui.components.SmartSwitchDpiSection
 import com.example.ui.components.ThermalGuardSection
@@ -283,6 +284,23 @@ fun FeatureScreen(
                                     onApplyProfile = onApplyFreeFireSensi,
                                     onRestoreProfile = onRestoreFreeFireSensi,
                                     onCleanCache = onCleanFreeFireCache
+                                )
+                            }
+                            item(key = "hyper_boost_ultra") {
+                                HyperBoostUltraSection(
+                                    isShellConnected = isBridgeReady,
+                                    isBoosting = isOptimizerExecuting,
+                                    onExecuteHyperBoost = {
+                                        onExecuteShellCommands(
+                                            listOf(
+                                                "settings put system pointer_speed 7",
+                                                "settings put secure long_press_timeout 180",
+                                                "setprop debug.hwui.force_msaa true",
+                                                "sync && echo 3 > /proc/sys/vm/drop_caches"
+                                            ),
+                                            false
+                                        )
+                                    }
                                 )
                             }
                             item(key = "touch_boost") {

@@ -52,6 +52,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -131,7 +132,7 @@ const val REGEN = 60_000L // 1 min per energy for demo / 30 mins for production
 
 // true  = setelah saklar MODE PRIME + intro, langsung masuk dashboard (tanpa layar Home/Launch kedua).
 // false = tampilkan lagi layar Home + energi/iklan + animasi Launch seperti semula.
-const val SKIP_HOME_SCREEN = true
+const val SKIP_HOME_SCREEN = false
 
 class EnergyManager(ctx: Context) {
     private val p = ctx.getSharedPreferences("gs1", 0)
@@ -574,7 +575,7 @@ fun HomeScreen(
             showSubtleGrid = true,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -614,40 +615,7 @@ fun HomeScreen(
                     fontSize = 13.sp
                 )
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(MAXE) { i ->
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(
-                                    if (i < energy.e) {
-                                        Brush.horizontalGradient(listOf(ApexEmeraldBright, ApexEmeraldDeep))
-                                    } else {
-                                        Brush.horizontalGradient(listOf(PrimeSurfaceHigh, PrimeSurfaceHigh))
-                                    }
-                                )
-                        )
-                    }
-                }
-                Text(
-                    text = if (energy.e >= MAXE) {
-                        "Energi penuh ${energy.e}/$MAXE"
-                    } else {
-                        "Energi ${energy.e}/$MAXE • +1 dalam ${left / 60}:${"%02d".format(left % 60)}"
-                    },
-                    fontFamily = MonoFontFamily,
-                    color = TextSecondaryDark,
-                    fontSize = 12.sp
-                )
-
-                Text(
-                    text = "Satu kali Launch memakai 1 energi. Energi habis? Tonton iklan untuk +1.",
-                    color = TextSecondaryDark,
-                    fontSize = 12.sp
-                )
-
+                // Tombol Launch Engine Utama di atas
                 Button(
                     enabled = energy.e >= 1,
                     onClick = { if (energy.spend()) onLaunch() },
@@ -662,20 +630,57 @@ fun HomeScreen(
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (energy.e >= 1) "Launch GAME PRIME" else "Energi habis", fontWeight = FontWeight.Bold)
+                    Text(if (energy.e >= 1) "Launch GAME PRIME" else "Energi Habis", fontWeight = FontWeight.Bold)
                 }
 
-                if (energy.e < MAXE) {
-                    OutlinedButton(
-                        onClick = onWatchAd,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = NeonCyan),
-                        border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
+                HorizontalDivider(color = ApexEmerald.copy(alpha =.2f), thickness = 0.75.dp)
+
+                // Tampilan Energi dan Batere Stamina di bawah Launch Engine
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        repeat(MAXE) { i ->
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(
+                                        if (i < energy.e) {
+                                            Brush.horizontalGradient(listOf(ApexEmeraldBright, ApexEmeraldDeep))
+                                        } else {
+                                            Brush.horizontalGradient(listOf(PrimeSurfaceHigh, PrimeSurfaceHigh))
+                                        }
+                                    )
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Tonton iklan, +1 energi", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (energy.e >= MAXE) {
+                                "Energi Penuh (${energy.e}/$MAXE)"
+                            } else {
+                                "Energi ${energy.e}/$MAXE • +1 dlm ${left / 60}:${"%02d".format(left % 60)}"
+                            },
+                            fontFamily = MonoFontFamily,
+                            color = TextSecondaryDark,
+                            fontSize = 12.sp
+                        )
+
+                        if (energy.e < MAXE) {
+                            TextButton(
+                                onClick = onWatchAd,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.Filled.Bolt, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Isi +1 Iklan", color = NeonCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
                     }
                 }
             }
