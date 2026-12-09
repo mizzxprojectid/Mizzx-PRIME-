@@ -1052,24 +1052,6 @@ fun ProToolsTabContent(
                 onResetDefault = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
             )
         }
-        item(key = "gp_ff_sensi") {
-            FreeFireSensiSection(
-                isShellConnected = isBridgeReady,
-                installedGames = ffInstalledGames,
-                selectedPreset = sensiPreset,
-                targetPackage = sensiTargetPackage,
-                isExecuting = isSensiExecuting,
-                progressText = sensiProgressText,
-                latestRecommendation = latestSensiRecommendation,
-                onRefreshGames = onRefreshFreeFireGames,
-                onSelectPreset = onSelectSensiPreset,
-                onSelectTargetPackage = onSelectSensiTargetPackage,
-                onSaveRecommendation = onSaveSensiRecommendation,
-                onApplyProfile = onApplyFreeFireSensi,
-                onRestoreProfile = onRestoreFreeFireSensi,
-                onCleanCache = onCleanFreeFireCache
-            )
-        }
         item(key = "gp_touch_boost") {
             TouchBoostSection(
                 isShellConnected = isBridgeReady,
