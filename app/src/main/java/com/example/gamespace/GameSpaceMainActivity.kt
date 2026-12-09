@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -100,6 +101,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.adb.AdbConnectionState
 import com.example.ui.ShellBridgeViewModel
 import com.example.data.GamePerformanceProfile
+import com.example.ffsensi.model.FreeFireApp
+import com.example.ffsensi.model.SensiProfilePreset
+import com.example.ffsensi.model.SensitivityRecommendation
 import com.example.ffsensi.ui.SensiCalibratorDialog
 import com.example.ui.theme.ApexEmerald
 import com.example.ui.theme.ApexEmeraldBright
@@ -309,19 +313,7 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val shellViewModel: ShellBridgeViewModel = viewModel()
-    val vmTelemetry by shellViewModel.gameTelemetry.collectAsStateWithLifecycle()
-    val vmInstalledApps by shellViewModel.installedGameApps.collectAsStateWithLifecycle()
-    val vmIsBoostingRam by shellViewModel.isBoostingRam.collectAsStateWithLifecycle()
-    val vmPreferences by shellViewModel.preferences.collectAsStateWithLifecycle()
-    val vmConnectionState by shellViewModel.connectionState.collectAsStateWithLifecycle()
-    val vmShizukuStatus by shellViewModel.shizukuStatus.collectAsStateWithLifecycle()
-    val vmFfInstalledGames by shellViewModel.ffInstalledGames.collectAsStateWithLifecycle()
-    val vmSensiPreset by shellViewModel.ffSensiPreset.collectAsStateWithLifecycle()
-    val vmSensiTargetPackage by shellViewModel.ffSensiTargetPackage.collectAsStateWithLifecycle()
-    val vmIsSensiExecuting by shellViewModel.isFfSensiExecuting.collectAsStateWithLifecycle()
-    val vmSensiProgressText by shellViewModel.ffSensiProgressText.collectAsStateWithLifecycle()
-    val vmLatestSensiRec by shellViewModel.latestFfSensiRecommendation.collectAsStateWithLifecycle()
+
 
     var pins by remember { mutableStateOf(PrimeStore.pins(activity)) }
     var overlayConfig by remember { mutableStateOf(PrimeStore.loadOverlayConfig(activity)) }
@@ -825,6 +817,22 @@ fun GameSpaceDashboard(
     onRefresh: () -> Unit,
     onExit: () -> Unit
 ) {
+    val ctx = LocalContext.current
+    val activity = ctx as? GameSpaceMainActivity ?: (ctx as Activity as GameSpaceMainActivity)
+    val shellViewModel: ShellBridgeViewModel = viewModel()
+    val vmTelemetry by shellViewModel.gameTelemetry.collectAsStateWithLifecycle()
+    val vmInstalledApps by shellViewModel.installedApps.collectAsStateWithLifecycle()
+    val vmIsBoostingRam by shellViewModel.isBoostingRam.collectAsStateWithLifecycle()
+    val vmPreferences by shellViewModel.preferences.collectAsStateWithLifecycle()
+    val vmConnectionState by shellViewModel.connectionState.collectAsStateWithLifecycle()
+    val vmShizukuStatus by shellViewModel.shizukuStatus.collectAsStateWithLifecycle()
+    val vmFfInstalledGames by shellViewModel.ffInstalledGames.collectAsStateWithLifecycle()
+    val vmSensiPreset by shellViewModel.sensiPreset.collectAsStateWithLifecycle()
+    val vmSensiTargetPackage by shellViewModel.sensiTargetPackage.collectAsStateWithLifecycle()
+    val vmIsSensiExecuting by shellViewModel.isSensiExecuting.collectAsStateWithLifecycle()
+    val vmSensiProgressText by shellViewModel.sensiProgressText.collectAsStateWithLifecycle()
+    val vmLatestSensiRec by shellViewModel.latestSensiRecommendation.collectAsStateWithLifecycle()
+
     Row(
         modifier = Modifier
             .fillMaxSize()
