@@ -30,7 +30,8 @@
 -dontwarn org.conscrypt.**
 
 # BouncyCastle (Ed25519 LicenseVerifier & X.509 AdbKeyManager)
--keep class org.bouncycastle.** { *; }
+-keep class org.bouncycastle.jce.provider.BouncyCastleProvider { *; }
+-keep class org.bouncycastle.jcajce.provider.** { *; }
 -dontwarn org.bouncycastle.**
 
 # Kotlinx Serialization (PrimeStore JSON & Navigation Routes)
