@@ -35,6 +35,10 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+    ndk {
+      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    }
+
     val googleServicesText =
       providers.fileContents(layout.projectDirectory.file("google-services.json")).asText.orNull
     val hasGoogleWebClientId =
@@ -108,14 +112,6 @@ android {
         "META-INF/LICENSE-notice.md",
         "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
       )
-    }
-  }
-  splits {
-    abi {
-      isEnable = true
-      reset()
-      include("arm64-v8a", "armeabi-v7a")
-      isUniversalApk = false
     }
   }
   dependenciesInfo {
