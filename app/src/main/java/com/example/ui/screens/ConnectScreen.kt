@@ -368,35 +368,6 @@ fun ConnectScreen(
                 }
             }
 
-            // 2. Akses Cepat Bento Row (prominent above fold)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    QuickBentoCard(
-                        title = "Module & Skrip",
-                        subtitle = "$scriptsCount tersimpan",
-                        badgeText = scriptsCount.toString(),
-                        icon = Icons.Filled.Extension,
-                        accent = MaterialTheme.colorScheme.primary,
-                        onClick = onNavigateToScripts,
-                        testTag = "quick_access_scripts_card",
-                        modifier = Modifier.weight(1f)
-                    )
-                    QuickBentoCard(
-                        title = "Fitur Pro",
-                        subtitle = "FF Sensi, DNS & FPS",
-                        badgeText = "PRO",
-                        icon = Icons.Filled.Tune,
-                        accent = MaterialTheme.colorScheme.secondary,
-                        onClick = onNavigateToFeature,
-                        testTag = "quick_access_feature_card",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
             // 3. Bridge & Level Koneksi Deck
             item {
                 PrimeSectionTitle(
