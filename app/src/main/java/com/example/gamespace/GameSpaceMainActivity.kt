@@ -98,11 +98,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.adb.AdbConnectionState
-import com.example.data.WirelessPreferences
-import com.example.shizuku.ShizukuStatus
-import com.example.ffsensi.model.FreeFireApp
-import com.example.ffsensi.model.SensiProfilePreset
-import com.example.ffsensi.model.SensitivityRecommendation
 import com.example.ui.ShellBridgeViewModel
 import com.example.data.GamePerformanceProfile
 import com.example.ffsensi.ui.SensiCalibratorDialog
@@ -316,17 +311,17 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
 
     val shellViewModel: ShellBridgeViewModel = viewModel()
     val vmTelemetry by shellViewModel.gameTelemetry.collectAsStateWithLifecycle()
-    val vmInstalledApps by shellViewModel.installedApps.collectAsStateWithLifecycle()
+    val vmInstalledApps by shellViewModel.installedGameApps.collectAsStateWithLifecycle()
     val vmIsBoostingRam by shellViewModel.isBoostingRam.collectAsStateWithLifecycle()
     val vmPreferences by shellViewModel.preferences.collectAsStateWithLifecycle()
     val vmConnectionState by shellViewModel.connectionState.collectAsStateWithLifecycle()
     val vmShizukuStatus by shellViewModel.shizukuStatus.collectAsStateWithLifecycle()
     val vmFfInstalledGames by shellViewModel.ffInstalledGames.collectAsStateWithLifecycle()
-    val vmSensiPreset by shellViewModel.sensiPreset.collectAsStateWithLifecycle()
-    val vmSensiTargetPackage by shellViewModel.sensiTargetPackage.collectAsStateWithLifecycle()
-    val vmIsSensiExecuting by shellViewModel.isSensiExecuting.collectAsStateWithLifecycle()
-    val vmSensiProgressText by shellViewModel.sensiProgressText.collectAsStateWithLifecycle()
-    val vmLatestSensiRec by shellViewModel.latestSensiRecommendation.collectAsStateWithLifecycle()
+    val vmSensiPreset by shellViewModel.ffSensiPreset.collectAsStateWithLifecycle()
+    val vmSensiTargetPackage by shellViewModel.ffSensiTargetPackage.collectAsStateWithLifecycle()
+    val vmIsSensiExecuting by shellViewModel.isFfSensiExecuting.collectAsStateWithLifecycle()
+    val vmSensiProgressText by shellViewModel.ffSensiProgressText.collectAsStateWithLifecycle()
+    val vmLatestSensiRec by shellViewModel.latestFfSensiRecommendation.collectAsStateWithLifecycle()
 
     var pins by remember { mutableStateOf(PrimeStore.pins(activity)) }
     var overlayConfig by remember { mutableStateOf(PrimeStore.loadOverlayConfig(activity)) }
@@ -511,21 +506,7 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                 onQuickPlay = playGame,
                 onSelectGame = { selectedGame = it },
                 onRefresh = { reloadKey++ },
-                onExit = exitGameSpace,
-                shellViewModel = shellViewModel,
-                activity = activity,
-                vmTelemetry = vmTelemetry,
-                vmInstalledApps = vmInstalledApps,
-                vmIsBoostingRam = vmIsBoostingRam,
-                vmPreferences = vmPreferences,
-                vmConnectionState = vmConnectionState,
-                vmShizukuStatus = vmShizukuStatus,
-                vmFfInstalledGames = vmFfInstalledGames,
-                vmSensiPreset = vmSensiPreset,
-                vmSensiTargetPackage = vmSensiTargetPackage,
-                vmIsSensiExecuting = vmIsSensiExecuting,
-                vmSensiProgressText = vmSensiProgressText,
-                vmLatestSensiRec = vmLatestSensiRec
+                onExit = exitGameSpace
             )
         }
 
@@ -842,21 +823,7 @@ fun GameSpaceDashboard(
     onQuickPlay: (GameItem) -> Unit,
     onSelectGame: (GameItem) -> Unit,
     onRefresh: () -> Unit,
-    onExit: () -> Unit,
-    shellViewModel: ShellBridgeViewModel,
-    activity: GameSpaceMainActivity,
-    vmTelemetry: GameHardwareTelemetry,
-    vmInstalledApps: List<InstalledGameApp>,
-    vmIsBoostingRam: Boolean,
-    vmPreferences: WirelessPreferences,
-    vmConnectionState: AdbConnectionState,
-    vmShizukuStatus: ShizukuStatus,
-    vmFfInstalledGames: List<FreeFireApp>,
-    vmSensiPreset: SensiProfilePreset,
-    vmSensiTargetPackage: String,
-    vmIsSensiExecuting: Boolean,
-    vmSensiProgressText: String?,
-    vmLatestSensiRec: SensitivityRecommendation?
+    onExit: () -> Unit
 ) {
     Row(
         modifier = Modifier
