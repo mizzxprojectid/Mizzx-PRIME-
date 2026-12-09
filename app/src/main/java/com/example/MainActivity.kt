@@ -102,7 +102,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.adb.AdbConnectionState
+import androidx.lifecycle.lifecycleScope
 import com.example.license.LicenseGate
+import com.example.stats.UserStats
+import kotlinx.coroutines.launch
 import com.example.prime.AppOpenSplash
 import com.example.ui.ShellBridgeViewModel
 import com.example.ui.components.InAppFpsOverlay
@@ -142,6 +145,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch { UserStats.registerIfNeeded(applicationContext) }
         setContent {
             // Intro hanya tampil sekali saat aplikasi dibuka (tidak diulang saat layar diputar).
             var showIntro by rememberSaveable { mutableStateOf(true) }
