@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -104,6 +105,9 @@ import com.example.adb.AdbConnectionState
 import com.example.ui.ShellBridgeViewModel
 import com.example.data.GamePerformanceProfile
 import com.example.ffsensi.ui.SensiCalibratorDialog
+import com.example.tweak.TextureTarget
+import com.example.tweak.TextureTweakManager
+import com.example.ui.screens.TextureTweakScreen
 import com.example.license.LicenseManager
 import com.example.license.LicenseResult
 import com.example.license.LicenseTier
@@ -832,6 +836,45 @@ fun GameSpaceDashboard(
     val vmIsSensiExecuting by shellViewModel.isSensiExecuting.collectAsStateWithLifecycle()
     val vmSensiProgressText by shellViewModel.sensiProgressText.collectAsStateWithLifecycle()
     val vmLatestSensiRec by shellViewModel.latestSensiRecommendation.collectAsStateWithLifecycle()
+    var showTextureScreen by rememberSaveable { mutableStateOf(false) }
+
+    if (showTextureScreen) {
+        BackHandler { showTextureScreen = false }
+        val activeGame = games.orEmpty().firstOrNull { it.pkg == lastPlayed?.pkg } ?: games.orEmpty().firstOrNull()
+        val selfPackage = activity.packageName
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .apexBackdrop(darkTheme = true)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            TextureTweakScreen(
+                targetGameName = activeGame?.name ?: "Game Target",
+                targetPackageName = activeGame?.pkg ?: "com.mobile.legends",
+                availableTargets = vmInstalledApps
+                    .filter { it.packageName != selfPackage }
+                    .map {
+                        TextureTarget(
+                            packageName = it.packageName,
+                            appName = it.appName,
+                            isKnownGame = it.isDetectedGame ||
+                                it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES
+                        )
+                    },
+                sessionProfile = vmPreferences.textureSession,
+                onSessionProfileChange = shellViewModel::setTextureSession,
+                gameTurboActive = vmPreferences.gameTurboMonitorEnabled,
+                isExecuting = vmIsExecuting,
+                onBack = { showTextureScreen = false },
+                onExecuteShellCommands = { commands, restartGame ->
+                    shellViewModel.executeShellCommands(commands, restartGame)
+                },
+                executeShellAndGetOutput = { cmd -> shellViewModel.executeSingleCommandString(cmd).second }
+            )
+        }
+        return
+    }
 
     Row(
         modifier = Modifier
@@ -1026,7 +1069,8 @@ fun GameSpaceDashboard(
                             onSaveSensiRecommendation = shellViewModel::saveSensiRecommendation,
                             onApplyFreeFireSensi = { shellViewModel.applyFreeFireSensiProfile(activity) },
                             onRestoreFreeFireSensi = shellViewModel::restoreFreeFireSensiProfile,
-                            onCleanFreeFireCache = shellViewModel::cleanFreeFireGameCache
+                            onCleanFreeFireCache = shellViewModel::cleanFreeFireGameCache,
+                            onOpenTextureMenu = { showTextureScreen = true }
                         )
                         "v3" -> HistoryTabContent(sessions, onClearHistory)
                         "v4" -> OverlayTabContent(overlayConfig, onOverlayConfigChange)

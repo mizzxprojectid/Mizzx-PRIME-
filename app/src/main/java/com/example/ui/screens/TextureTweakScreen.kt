@@ -10,6 +10,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -258,83 +260,155 @@ fun TextureTweakScreen(
         )
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(cs.background)
     ) {
-        // ── Header ──────────────────────────────────────────
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(cs.surfaceContainerHigh)
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Kembali",
-                    tint = cs.onSurface
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Tekstur & Mode Ringan",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = cs.onSurface
-                )
-                Text(
-                    text = selectedGameLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+        val isWideLandscape = maxWidth >= 560.dp
 
-        // ── Tab (selebar layar) ─────────────────────────────
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(cs.surfaceContainerHigh)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            TabChip(
-                modifier = Modifier.weight(1f),
-                selected = selectedTab == 0,
-                label = if (canUseTexture) "Tekstur" else "Tekstur (Terkunci)",
-                icon = if (canUseTexture) Icons.Rounded.GridView else Icons.Rounded.Lock,
-                onClick = { selectedTab = 0 }
-            )
-            TabChip(
-                modifier = Modifier.weight(1f),
-                selected = selectedTab == 1,
-                label = "Mode Ringan",
-                icon = Icons.Rounded.Bolt,
-                onClick = { selectedTab = 1 }
-            )
-        }
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (isWideLandscape) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(cs.surfaceContainerHigh)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Kembali",
+                            tint = cs.onSurface
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Tekstur & Mode Ringan",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = selectedGameLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .widthIn(min = 240.dp, max = 330.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(cs.surfaceContainerHigh)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        TabChip(
+                            modifier = Modifier.weight(1f),
+                            selected = selectedTab == 0,
+                            label = if (canUseTexture) "Tekstur" else "Terkunci",
+                            icon = if (canUseTexture) Icons.Rounded.GridView else Icons.Rounded.Lock,
+                            onClick = { selectedTab = 0 }
+                        )
+                        TabChip(
+                            modifier = Modifier.weight(1f),
+                            selected = selectedTab == 1,
+                            label = "Mode Ringan",
+                            icon = Icons.Rounded.Bolt,
+                            onClick = { selectedTab = 1 }
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(cs.surfaceContainerHigh)
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Kembali",
+                            tint = cs.onSurface
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Tekstur & Mode Ringan",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = cs.onSurface
+                        )
+                        Text(
+                            text = selectedGameLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
 
-        // ── Konten (scroll) ─────────────────────────────────
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cs.surfaceContainerHigh)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    TabChip(
+                        modifier = Modifier.weight(1f),
+                        selected = selectedTab == 0,
+                        label = if (canUseTexture) "Tekstur" else "Tekstur (Terkunci)",
+                        icon = if (canUseTexture) Icons.Rounded.GridView else Icons.Rounded.Lock,
+                        onClick = { selectedTab = 0 }
+                    )
+                    TabChip(
+                        modifier = Modifier.weight(1f),
+                        selected = selectedTab == 1,
+                        label = "Mode Ringan",
+                        icon = Icons.Rounded.Bolt,
+                        onClick = { selectedTab = 1 }
+                    )
+                }
+            }
+
+            if (isWideLandscape) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    if (selectedTab == 0) {
+                        Column(
+                            modifier = Modifier
+                                .weight(0.45f)
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
             // Banner Status GPU / Kompatibilitas
             compatInfo?.let { info ->
                 if (info.status != SupportStatus.FULL_SUPPORT) {
@@ -368,7 +442,40 @@ fun TextureTweakScreen(
                 }
             }
 
-            if (selectedTab == 0) {
+
+                            Box(modifier = Modifier.alpha(if (canUseTexture) 1f else 0.45f)) {
+                    InteractiveBeforeAfterPreview(
+                        levelIndex = sliderIndex.roundToInt(),
+                        sharpPixel = sharpPixel
+                    )
+                            }
+            // Info catatan
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    "• Diubah waktu lagi main? Tutup game lalu buka lagi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+                Text(
+                    "• Paling kelihatan kalau grafis game di setelan paling rendah.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
+            
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(0.55f)
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+
                 // === TAB 1: PENGATURAN TEKSTUR (TERKUNCI OTOMATIS DI GPU MALI) ===
                 Column(
                     modifier = Modifier
@@ -376,10 +483,7 @@ fun TextureTweakScreen(
                         .alpha(if (canUseTexture) 1f else 0.45f),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    InteractiveBeforeAfterPreview(
-                        levelIndex = sliderIndex.roundToInt(),
-                        sharpPixel = sharpPixel
-                    )
+
 
                     // Preset cepat
                     PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.primary) {
@@ -487,49 +591,6 @@ fun TextureTweakScreen(
                         }
                     }
                 }
-            } else {
-                // === TAB 2: MODE RINGAN (AKTIF OTOMATIS UNTUK GPU MALI & ADRENO) ===
-                SectionLabel("Skala resolusi render")
-                LightModeScale.entries.forEach { scaleOption ->
-                    val selected = selectedScale == scaleOption
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = canUseLight) { selectedScale = scaleOption },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) cs.primary.copy(alpha = 0.10f) else cs.surfaceContainerHigh,
-                        border = BorderStroke(
-                            if (selected) 1.5.dp else 1.dp,
-                            if (selected) cs.primary else cs.outline.copy(alpha = 0.5f)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    scaleOption.label,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = cs.onSurface
-                                )
-                                Text(
-                                    scaleOption.desc,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant
-                                )
-                            }
-                            RadioButton(
-                                selected = selected,
-                                enabled = canUseLight,
-                                onClick = { selectedScale = scaleOption },
-                                colors = RadioButtonDefaults.colors(selectedColor = cs.primary)
-                            )
-                        }
-                    }
-                }
-            }
 
             // ── Target game (satu kartu: pilih + aktifkan) ──
             PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.secondary) {
@@ -657,6 +718,7 @@ fun TextureTweakScreen(
                 }
             }
 
+
             // ── Otomatis per sesi ──
             PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.tertiary) {
                 Column(
@@ -719,6 +781,7 @@ fun TextureTweakScreen(
                     )
                 }
             }
+
 
             // ── Periksa hasil ──
             PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.primary) {
@@ -794,6 +857,369 @@ fun TextureTweakScreen(
                 }
             }
 
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .weight(0.52f)
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+            // Banner Status GPU / Kompatibilitas
+            compatInfo?.let { info ->
+                if (info.status != SupportStatus.FULL_SUPPORT) {
+                    val bannerColor = if (info.status == SupportStatus.LIGHT_MODE_ONLY) {
+                        cs.secondary
+                    } else {
+                        cs.error
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = bannerColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.45f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = info.statusTitle,
+                                color = bannerColor,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = info.statusMessage,
+                                color = cs.onSurface.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+
+
+
+                // === TAB 2: MODE RINGAN (AKTIF OTOMATIS UNTUK GPU MALI & ADRENO) ===
+                SectionLabel("Skala resolusi render")
+                LightModeScale.entries.forEach { scaleOption ->
+                    val selected = selectedScale == scaleOption
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = canUseLight) { selectedScale = scaleOption },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) cs.primary.copy(alpha = 0.10f) else cs.surfaceContainerHigh,
+                        border = BorderStroke(
+                            if (selected) 1.5.dp else 1.dp,
+                            if (selected) cs.primary else cs.outline.copy(alpha = 0.5f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    scaleOption.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = cs.onSurface
+                                )
+                                Text(
+                                    scaleOption.desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                            RadioButton(
+                                selected = selected,
+                                enabled = canUseLight,
+                                onClick = { selectedScale = scaleOption },
+                                colors = RadioButtonDefaults.colors(selectedColor = cs.primary)
+                            )
+                        }
+                    }
+                }
+            
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(0.48f)
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+            // ── Target game (satu kartu: pilih + aktifkan) ──
+            PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.secondary) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SectionLabel("Target game")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (hasBothFreeFire) {
+                            val bothSelected =
+                                selectedPackages.toSet() == TextureTweakManager.FREE_FIRE_PACKAGES.toSet()
+                            TargetChip(
+                                label = "FF + FF MAX",
+                                selected = bothSelected,
+                                onClick = { selectedPackages = TextureTweakManager.FREE_FIRE_PACKAGES }
+                            )
+                        }
+                        chipTargets.forEach { option ->
+                            TargetChip(
+                                label = option.appName,
+                                selected = selectedPackages.size == 1 &&
+                                    selectedPackages.first() == option.packageName,
+                                onClick = { selectedPackages = listOf(option.packageName) }
+                            )
+                        }
+                    }
+
+                    TextButton(onClick = { showAllApps = !showAllApps }) {
+                        Text(
+                            if (showAllApps) "Sembunyikan daftar aplikasi" else "Cari game / aplikasi lain…",
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (showAllApps) {
+                        OutlinedTextField(
+                            value = appQuery,
+                            onValueChange = { appQuery = it },
+                            singleLine = true,
+                            label = { Text("Nama atau package") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val query = appQuery.trim()
+                        val filtered = remember(targetOptions, query) {
+                            targetOptions
+                                .filter {
+                                    query.isEmpty() ||
+                                        it.appName.contains(query, ignoreCase = true) ||
+                                        it.packageName.contains(query, ignoreCase = true)
+                                }
+                                .sortedBy { it.appName.lowercase() }
+                        }
+                        filtered.take(25).forEach { app ->
+                            AppPickRow(
+                                app = app,
+                                checked = app.packageName in selectedPackages,
+                                onToggle = {
+                                    selectedPackages = if (app.packageName in selectedPackages) {
+                                        // Minimal satu aplikasi harus tetap terpilih
+                                        if (selectedPackages.size > 1) selectedPackages - app.packageName
+                                        else selectedPackages
+                                    } else {
+                                        selectedPackages + app.packageName
+                                    }
+                                }
+                            )
+                        }
+                        if (filtered.isEmpty()) {
+                            Text(
+                                "Tidak ada aplikasi yang cocok.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        } else if (filtered.size > 25) {
+                            Text(
+                                "Menampilkan 25 dari ${filtered.size}. Ketik untuk mempersempit.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (unverifiedSelected.isNotEmpty()) {
+                        Text(
+                            "Belum teruji: ${unverifiedSelected.joinToString { it.appName }}. " +
+                                "Efeknya bisa berbeda atau tidak terlihat; cek langsung di dalam game.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.tertiary
+                        )
+                    }
+
+                    HorizontalDivider(color = cs.outline.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                selectedGameLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                "Aktifkan untuk $selectedGameLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = enableForTargetGame,
+                            enabled = isCurrentTabAllowed,
+                            onCheckedChange = { enableForTargetGame = it },
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = cs.primary,
+                                checkedThumbColor = cs.onPrimary
+                            )
+                        )
+                    }
+                }
+            }
+
+
+            // ── Otomatis per sesi ──
+            PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.tertiary) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SectionLabel("Otomatis per sesi")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Pasang saat game dibuka, kembalikan saat ditutup",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                if (sessionProfile.enabled) {
+                                    "Aktif untuk " + sessionProfile.packages.joinToString { pkg ->
+                                        targetOptions.firstOrNull { it.packageName == pkg }?.appName ?: pkg
+                                    }
+                                } else {
+                                    "Mati. Setelan tidak tertinggal di aplikasi lain."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = sessionProfile.enabled,
+                            enabled = isCurrentTabAllowed,
+                            onCheckedChange = { checked ->
+                                onSessionProfileChange(
+                                    if (checked) buildSessionProfile(true)
+                                    else sessionProfile.copy(enabled = false)
+                                )
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = cs.primary,
+                                checkedThumbColor = cs.onPrimary
+                            )
+                        )
+                    }
+                    if (sessionProfile.enabled && !gameTurboActive) {
+                        Text(
+                            "Game Turbo belum aktif, jadi game tidak terdeteksi otomatis. " +
+                                "Aktifkan izin tampil di atas aplikasi lain lalu nyalakan Game Turbo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.error
+                        )
+                    }
+                    Text(
+                        "Dibuka lewat Game Space: setelan terpasang sebelum game mulai. " +
+                            "Dibuka dari luar aplikasi: terpasang setelah game terdeteksi, " +
+                            "jadi sebagian game perlu ditutup lalu dibuka sekali lagi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+            }
+
+
+            // ── Periksa hasil ──
+            PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.primary) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SectionLabel("Periksa hasil")
+                    Text(
+                        "Membaca balik nilai di sistem untuk $selectedGameLabel dan membandingkannya dengan pengaturan di layar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                isVerifying = true
+                                val expected = buildSessionProfile(true)
+                                verifyResult = TextureVerifier.verify(
+                                    packages = selectedPackages,
+                                    textureEnabled = expected.textureEnabled,
+                                    lodBias = expected.lodBias,
+                                    renderScale = expected.renderScale,
+                                    expectActive = enableForTargetGame && expected.isNonDefault,
+                                    runShell = executeShellAndGetOutput
+                                )
+                                isVerifying = false
+                            }
+                        },
+                        enabled = !isVerifying && !isExecuting,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, cs.outline)
+                    ) {
+                        Text(
+                            if (isVerifying) "Memeriksa…" else if (isExecuting) "Menunggu perintah selesai…" else "Periksa sekarang",
+                            color = cs.onSurface,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
+                    }
+                    verifyResult?.let { res ->
+                        res.lines.forEach { line ->
+                            val mark = when (line.state) {
+                                VerifyState.OK -> "✔"
+                                VerifyState.MISMATCH -> "✖"
+                                VerifyState.UNKNOWN -> "?"
+                            }
+                            val color = when (line.state) {
+                                VerifyState.OK -> cs.primary
+                                VerifyState.MISMATCH -> cs.error
+                                VerifyState.UNKNOWN -> cs.onSurfaceVariant
+                            }
+                            Text(
+                                "$mark ${line.label}: ${line.detail}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = color
+                            )
+                        }
+                        Text(
+                            when {
+                                res.hasMismatch ->
+                                    "Ada nilai yang tidak sesuai. Tekan Simpan lalu periksa lagi. " +
+                                        "Bila tetap berbeda, ROM mungkin memblokir perintah ini."
+                                res.allOk ->
+                                    "Nilai terpasang di sistem. Efek visualnya tetap perlu dilihat langsung di game."
+                                else ->
+                                    "Sebagian nilai tidak bisa dibaca di ROM ini, jadi tidak dapat dipastikan."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+
             // Info catatan
             Column(
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -810,8 +1236,506 @@ fun TextureTweakScreen(
                     color = cs.onSurfaceVariant
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
-        }
+            
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+            // Banner Status GPU / Kompatibilitas
+            compatInfo?.let { info ->
+                if (info.status != SupportStatus.FULL_SUPPORT) {
+                    val bannerColor = if (info.status == SupportStatus.LIGHT_MODE_ONLY) {
+                        cs.secondary
+                    } else {
+                        cs.error
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = bannerColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.45f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = info.statusTitle,
+                                color = bannerColor,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = info.statusMessage,
+                                color = cs.onSurface.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+
+
+                    if (selectedTab == 0) {
+
+                // === TAB 1: PENGATURAN TEKSTUR (TERKUNCI OTOMATIS DI GPU MALI) ===
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (canUseTexture) 1f else 0.45f),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    InteractiveBeforeAfterPreview(
+                        levelIndex = sliderIndex.roundToInt(),
+                        sharpPixel = sharpPixel
+                    )
+
+                    // Preset cepat
+                    PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.primary) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SectionLabel("Preset cepat")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("Halus", "Retro", "Kotak Total", "Kustom").forEach { preset ->
+                                    val isSelected = activePreset == preset
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (isSelected) cs.primary
+                                                else cs.surfaceContainerHighest
+                                            )
+                                            .clickable(enabled = canUseTexture) {
+                                                activePreset = preset
+                                                when (preset) {
+                                                    "Halus" -> { sliderIndex = 1f; sharpPixel = false; hardMipBoundary = false }
+                                                    "Retro" -> { sliderIndex = 2f; sharpPixel = true; hardMipBoundary = false }
+                                                    "Kotak Total" -> { sliderIndex = 3f; sharpPixel = true; hardMipBoundary = true }
+                                                }
+                                            }
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = preset,
+                                            color = if (isSelected) cs.onPrimary else cs.onSurface,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Detail tekstur + opsi
+                    PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.primary) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Detail Tekstur",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = cs.onSurface
+                                )
+                                Text(
+                                    currentLevel.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = cs.primary
+                                )
+                            }
+
+                            Slider(
+                                value = sliderIndex,
+                                onValueChange = {
+                                    sliderIndex = it
+                                    activePreset = "Kustom"
+                                },
+                                enabled = canUseTexture,
+                                valueRange = 0f..4f,
+                                steps = 3,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = cs.primary,
+                                    activeTrackColor = cs.primary,
+                                    inactiveTrackColor = cs.surfaceContainerHighest
+                                )
+                            )
+
+                            HorizontalDivider(
+                                color = cs.outline.copy(alpha = 0.35f),
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            )
+
+                            TweakSwitchRow(
+                                title = "Piksel Tajam",
+                                desc = "Tepi tekstur kotak-kotak. Matikan untuk efek buram halus.",
+                                checked = sharpPixel,
+                                enabled = canUseTexture,
+                                onCheckedChange = { sharpPixel = it; activePreset = "Kustom" }
+                            )
+                            TweakSwitchRow(
+                                title = "Batas Jarak Tegas",
+                                desc = "Perpindahan detail dekat-jauh jadi patah-patah.",
+                                checked = hardMipBoundary,
+                                enabled = canUseTexture,
+                                onCheckedChange = { hardMipBoundary = it; activePreset = "Kustom" }
+                            )
+                        }
+                    }
+                }
+
+                    } else {
+
+                // === TAB 2: MODE RINGAN (AKTIF OTOMATIS UNTUK GPU MALI & ADRENO) ===
+                SectionLabel("Skala resolusi render")
+                LightModeScale.entries.forEach { scaleOption ->
+                    val selected = selectedScale == scaleOption
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = canUseLight) { selectedScale = scaleOption },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) cs.primary.copy(alpha = 0.10f) else cs.surfaceContainerHigh,
+                        border = BorderStroke(
+                            if (selected) 1.5.dp else 1.dp,
+                            if (selected) cs.primary else cs.outline.copy(alpha = 0.5f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    scaleOption.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = cs.onSurface
+                                )
+                                Text(
+                                    scaleOption.desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                            RadioButton(
+                                selected = selected,
+                                enabled = canUseLight,
+                                onClick = { selectedScale = scaleOption },
+                                colors = RadioButtonDefaults.colors(selectedColor = cs.primary)
+                            )
+                        }
+                    }
+                }
+            
+                    }
+            // ── Target game (satu kartu: pilih + aktifkan) ──
+            PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.secondary) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SectionLabel("Target game")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (hasBothFreeFire) {
+                            val bothSelected =
+                                selectedPackages.toSet() == TextureTweakManager.FREE_FIRE_PACKAGES.toSet()
+                            TargetChip(
+                                label = "FF + FF MAX",
+                                selected = bothSelected,
+                                onClick = { selectedPackages = TextureTweakManager.FREE_FIRE_PACKAGES }
+                            )
+                        }
+                        chipTargets.forEach { option ->
+                            TargetChip(
+                                label = option.appName,
+                                selected = selectedPackages.size == 1 &&
+                                    selectedPackages.first() == option.packageName,
+                                onClick = { selectedPackages = listOf(option.packageName) }
+                            )
+                        }
+                    }
+
+                    TextButton(onClick = { showAllApps = !showAllApps }) {
+                        Text(
+                            if (showAllApps) "Sembunyikan daftar aplikasi" else "Cari game / aplikasi lain…",
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (showAllApps) {
+                        OutlinedTextField(
+                            value = appQuery,
+                            onValueChange = { appQuery = it },
+                            singleLine = true,
+                            label = { Text("Nama atau package") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val query = appQuery.trim()
+                        val filtered = remember(targetOptions, query) {
+                            targetOptions
+                                .filter {
+                                    query.isEmpty() ||
+                                        it.appName.contains(query, ignoreCase = true) ||
+                                        it.packageName.contains(query, ignoreCase = true)
+                                }
+                                .sortedBy { it.appName.lowercase() }
+                        }
+                        filtered.take(25).forEach { app ->
+                            AppPickRow(
+                                app = app,
+                                checked = app.packageName in selectedPackages,
+                                onToggle = {
+                                    selectedPackages = if (app.packageName in selectedPackages) {
+                                        // Minimal satu aplikasi harus tetap terpilih
+                                        if (selectedPackages.size > 1) selectedPackages - app.packageName
+                                        else selectedPackages
+                                    } else {
+                                        selectedPackages + app.packageName
+                                    }
+                                }
+                            )
+                        }
+                        if (filtered.isEmpty()) {
+                            Text(
+                                "Tidak ada aplikasi yang cocok.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        } else if (filtered.size > 25) {
+                            Text(
+                                "Menampilkan 25 dari ${filtered.size}. Ketik untuk mempersempit.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (unverifiedSelected.isNotEmpty()) {
+                        Text(
+                            "Belum teruji: ${unverifiedSelected.joinToString { it.appName }}. " +
+                                "Efeknya bisa berbeda atau tidak terlihat; cek langsung di dalam game.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.tertiary
+                        )
+                    }
+
+                    HorizontalDivider(color = cs.outline.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                selectedGameLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                "Aktifkan untuk $selectedGameLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = enableForTargetGame,
+                            enabled = isCurrentTabAllowed,
+                            onCheckedChange = { enableForTargetGame = it },
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = cs.primary,
+                                checkedThumbColor = cs.onPrimary
+                            )
+                        )
+                    }
+                }
+            }
+
+
+            // ── Otomatis per sesi ──
+            PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.tertiary) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SectionLabel("Otomatis per sesi")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Pasang saat game dibuka, kembalikan saat ditutup",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                if (sessionProfile.enabled) {
+                                    "Aktif untuk " + sessionProfile.packages.joinToString { pkg ->
+                                        targetOptions.firstOrNull { it.packageName == pkg }?.appName ?: pkg
+                                    }
+                                } else {
+                                    "Mati. Setelan tidak tertinggal di aplikasi lain."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = sessionProfile.enabled,
+                            enabled = isCurrentTabAllowed,
+                            onCheckedChange = { checked ->
+                                onSessionProfileChange(
+                                    if (checked) buildSessionProfile(true)
+                                    else sessionProfile.copy(enabled = false)
+                                )
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = cs.primary,
+                                checkedThumbColor = cs.onPrimary
+                            )
+                        )
+                    }
+                    if (sessionProfile.enabled && !gameTurboActive) {
+                        Text(
+                            "Game Turbo belum aktif, jadi game tidak terdeteksi otomatis. " +
+                                "Aktifkan izin tampil di atas aplikasi lain lalu nyalakan Game Turbo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.error
+                        )
+                    }
+                    Text(
+                        "Dibuka lewat Game Space: setelan terpasang sebelum game mulai. " +
+                            "Dibuka dari luar aplikasi: terpasang setelah game terdeteksi, " +
+                            "jadi sebagian game perlu ditutup lalu dibuka sekali lagi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+            }
+
+
+            // ── Periksa hasil ──
+            PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.primary) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SectionLabel("Periksa hasil")
+                    Text(
+                        "Membaca balik nilai di sistem untuk $selectedGameLabel dan membandingkannya dengan pengaturan di layar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                isVerifying = true
+                                val expected = buildSessionProfile(true)
+                                verifyResult = TextureVerifier.verify(
+                                    packages = selectedPackages,
+                                    textureEnabled = expected.textureEnabled,
+                                    lodBias = expected.lodBias,
+                                    renderScale = expected.renderScale,
+                                    expectActive = enableForTargetGame && expected.isNonDefault,
+                                    runShell = executeShellAndGetOutput
+                                )
+                                isVerifying = false
+                            }
+                        },
+                        enabled = !isVerifying && !isExecuting,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, cs.outline)
+                    ) {
+                        Text(
+                            if (isVerifying) "Memeriksa…" else if (isExecuting) "Menunggu perintah selesai…" else "Periksa sekarang",
+                            color = cs.onSurface,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
+                    }
+                    verifyResult?.let { res ->
+                        res.lines.forEach { line ->
+                            val mark = when (line.state) {
+                                VerifyState.OK -> "✔"
+                                VerifyState.MISMATCH -> "✖"
+                                VerifyState.UNKNOWN -> "?"
+                            }
+                            val color = when (line.state) {
+                                VerifyState.OK -> cs.primary
+                                VerifyState.MISMATCH -> cs.error
+                                VerifyState.UNKNOWN -> cs.onSurfaceVariant
+                            }
+                            Text(
+                                "$mark ${line.label}: ${line.detail}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = color
+                            )
+                        }
+                        Text(
+                            when {
+                                res.hasMismatch ->
+                                    "Ada nilai yang tidak sesuai. Tekan Simpan lalu periksa lagi. " +
+                                        "Bila tetap berbeda, ROM mungkin memblokir perintah ini."
+                                res.allOk ->
+                                    "Nilai terpasang di sistem. Efek visualnya tetap perlu dilihat langsung di game."
+                                else ->
+                                    "Sebagian nilai tidak bisa dibaca di ROM ini, jadi tidak dapat dipastikan."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+
+            // Info catatan
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    "• Diubah waktu lagi main? Tutup game lalu buka lagi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+                Text(
+                    "• Paling kelihatan kalau grafis game di setelan paling rendah.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
+            
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
 
         // ── Bar aksi tetap di bawah (tidak ikut ter-scroll) ──
         Surface(
@@ -822,7 +1746,7 @@ fun TextureTweakScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = if (isWideLandscape) 8.dp else 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedButton(
@@ -841,7 +1765,7 @@ fun TextureTweakScreen(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
+                        .height(if (isWideLandscape) 42.dp else 48.dp),
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, cs.outline)
                 ) {
@@ -877,7 +1801,7 @@ fun TextureTweakScreen(
                     enabled = isCurrentTabAllowed,
                     modifier = Modifier
                         .weight(1.3f)
-                        .height(48.dp),
+                        .height(if (isWideLandscape) 42.dp else 48.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = cs.primary,
@@ -892,6 +1816,8 @@ fun TextureTweakScreen(
                     )
                 }
             }
+        }
+    
         }
     }
 }

@@ -1006,7 +1006,8 @@ fun ProToolsTabContent(
     onSaveSensiRecommendation: (SensitivityRecommendation) -> Unit = {},
     onApplyFreeFireSensi: () -> Unit = {},
     onRestoreFreeFireSensi: () -> Unit = {},
-    onCleanFreeFireCache: () -> Unit = {}
+    onCleanFreeFireCache: () -> Unit = {},
+    onOpenTextureMenu: (() -> Unit)? = null
 ) {
     var showTextureMenu by rememberSaveable { mutableStateOf(false) }
     val selfPackage = LocalContext.current.packageName
@@ -1052,7 +1053,10 @@ fun ProToolsTabContent(
         item(key = "gp_texture_tweak") {
             TextureFeatureMenuCard(
                 activeStatus = if (isBridgeReady) "Siap Digunakan" else "Shell Offline",
-                onClick = { showTextureMenu = true }
+                onClick = {
+                    if (onOpenTextureMenu != null) onOpenTextureMenu()
+                    else showTextureMenu = true
+                }
             )
         }
         item(key = "gp_smart_switch_dpi") {
