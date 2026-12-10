@@ -57,6 +57,9 @@ class FpsMonitor(
     @Volatile
     private var isRunning = false
 
+    @Volatile
+    private var lastSystemFpsAtMs = 0L
+
     private var systemPollJob: Job? = null
     private val frameTimestampsNs = ArrayDeque<Long>(160)
 
@@ -76,8 +79,9 @@ class FpsMonitor(
                         val count = frameTimestampsNs.size - 1
                         val fpsFloat = (count * 1_000_000_000.0 / spanNs).toFloat()
                         val avgFrameMs = (spanNs / 1_000_000.0 / count).toFloat()
+                        val systemFresh = (System.currentTimeMillis() - lastSystemFpsAtMs) < 2_500L
                         val shouldPublishUi = sourceMode == FpsSourceMode.CHOREOGRAPHER ||
-                            (sourceMode == FpsSourceMode.AUTO && !isPrivilegedBridgeReady())
+                            (sourceMode == FpsSourceMode.AUTO && (!isPrivilegedBridgeReady() || !systemFresh))
 
                         if (shouldPublishUi) {
                             publishMetrics(
@@ -132,6 +136,7 @@ class FpsMonitor(
                 if (sourceMode != FpsSourceMode.CHOREOGRAPHER && isPrivilegedBridgeReady()) {
                     val measured = pollSystemFpsOnce()
                     if (measured != null) {
+                        lastSystemFpsAtMs = System.currentTimeMillis()
                         publishMetrics(
                             fps = measured.first,
                             frameTimeMs = measured.second,
@@ -145,7 +150,17 @@ class FpsMonitor(
     }
 
     private suspend fun pollSystemFpsOnce(): Triple<Int, Float, String>? {
-        val cmd = "dumpsys SurfaceFlinger --latency 2>/dev/null | tail -n 128"
+        val cmd = """
+            out=${'$'}(dumpsys SurfaceFlinger --latency 2>/dev/null | tail -n 128)
+            if [ ${'$'}(printf '%s\n' "${'$'}out" | wc -l) -lt 3 ]; then
+              layer=${'$'}(dumpsys SurfaceFlinger --list 2>/dev/null | grep -E 'SurfaceView\[|BLAST' | grep -v 'Background' | tail -n 1)
+              if [ -z "${'$'}layer" ]; then
+                layer=${'$'}(dumpsys window displays 2>/dev/null | sed -n 's/.*mCurrentFocus=Window{[^ ]* [^ ]* \([^}]*\)}.*/\1/p' | head -n 1)
+              fi
+              [ -n "${'$'}layer" ] && out=${'$'}(dumpsys SurfaceFlinger --latency "${'$'}layer" 2>/dev/null | tail -n 128)
+            fi
+            printf '%s\n' "${'$'}out"
+        """.trimIndent()
         val adb = adbClient
         val adbConnected = adb?.connectionState?.value is AdbConnectionState.Connected
         if (adbConnected) {

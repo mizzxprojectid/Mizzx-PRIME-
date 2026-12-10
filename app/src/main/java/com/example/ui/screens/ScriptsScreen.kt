@@ -169,6 +169,11 @@ fun ScriptsScreen(
                                 text = "Module VVIP 1 Bulan, 1 Tahun, dan Permanent. Lengkap dengan tutorial dan update gratis.",
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            Text(
+                                text = "Ga Punya Fixlag VVIP langsung aja cek produk untuk order",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
                             Button(
                                 onClick = onNavigateToProducts,
                                 modifier = Modifier
@@ -310,7 +315,7 @@ fun ScriptsScreen(
                                 label = { Text("Semua (${installed.size})") }
                             )
                         }
-                        items(allowedCategories) { cat ->
+                        items(listOf(ScriptCategory.VVIP, ScriptCategory.PLUGIN)) { cat ->
                             FilterChip(
                                 selected = selectedCategory == cat,
                                 onClick = {

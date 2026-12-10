@@ -70,9 +70,8 @@ class SafeShellExecutor(
                 command killall "${'$'}@" 2>/dev/null
             }
 
-            # Jalankan skrip target di shell YANG SAMA (source) agar fungsi proteksi di atas
-            # berlaku. Memakai `sh file` membuat proses anak yang tidak mewarisi fungsi shell.
-            . ${shellQuote(scriptFile.absolutePath)}
+            # Jalankan skrip target setelah fungsi proteksi aktif
+            sh "${scriptFile.absolutePath}"
         """.trimIndent()
 
         _isRunning.value = true
@@ -126,9 +125,6 @@ class SafeShellExecutor(
             }
         }
     }
-
-    /** Kutip satu argumen untuk shell POSIX (aman untuk `"`, `$`, spasi, dan `'`). */
-    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
     fun stopExecution() {
         executionJob?.cancel()

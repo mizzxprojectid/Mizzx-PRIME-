@@ -286,3 +286,60 @@ fun LicenseScreen(
 
 private fun clipboard(context: Context): ClipboardManager =
     context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
+@Composable
+fun TierLockedScreen(
+    featureName: String,
+    requiredTier: LicenseTier,
+    currentTier: LicenseTier?,
+    onUpgradeClick: () -> Unit,
+    onManageKeyClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.VpnKey,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(36.dp)
+                )
+                Text(
+                    text = "$featureName Khusus ${requiredTier.label}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Key Anda saat ini berada di tier ${currentTier?.label ?: "Free"}. " +
+                        "Upgrade ke key ${requiredTier.label} untuk membuka fitur ini.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Button(
+                    onClick = onUpgradeClick,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Lihat Paket ${requiredTier.label}", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onManageKeyClick,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Ganti / Masukkan Key")
+                }
+            }
+        }
+    }
+}

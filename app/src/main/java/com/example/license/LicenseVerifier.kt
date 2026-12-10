@@ -4,9 +4,12 @@ import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import java.security.MessageDigest
 
-enum class LicenseTier(val code: Int, val label: String) {
-    STANDARD(0, "Standard"),
-    PRO(1, "Pro");
+enum class LicenseTier(val code: Int, val label: String, val rank: Int) {
+    STANDARD(0, "Standard", 1),
+    PRO(1, "Pro", 2),
+    FREE(2, "Free", 0);
+
+    fun allows(required: LicenseTier): Boolean = rank >= required.rank
 
     companion object {
         fun fromCode(code: Int): LicenseTier? = entries.firstOrNull { it.code == code }

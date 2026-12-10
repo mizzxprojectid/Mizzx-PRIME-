@@ -55,8 +55,8 @@ fun InAppFpsOverlay(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var offsetX by remember { mutableFloatStateOf(24f) }
-    var offsetY by remember { mutableFloatStateOf(160f) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
 
     val target = metrics.refreshRateHz.coerceAtLeast(30)
     val accentColor = when {

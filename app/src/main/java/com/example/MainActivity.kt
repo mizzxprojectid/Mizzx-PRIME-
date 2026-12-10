@@ -101,9 +101,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.example.adb.AdbConnectionState
 import androidx.lifecycle.lifecycleScope
 import com.example.license.LicenseGate
+import com.example.license.LicenseManager
+import com.example.license.LicenseResult
+import com.example.license.LicenseTier
+import com.example.license.TierLockedScreen
 import com.example.stats.UserStats
 import kotlinx.coroutines.launch
 import com.example.prime.AppOpenSplash
@@ -113,6 +118,7 @@ import com.example.ui.navigation.ConnectRoute
 import com.example.ui.navigation.FeatureRoute
 import com.example.ui.navigation.HistoryRoute
 import com.example.ui.navigation.OptimizerRoute
+import com.example.ui.navigation.LicensePackagesRoute
 import com.example.ui.navigation.ProductsRoute
 import com.example.ui.navigation.ScriptsRoute
 import com.example.ui.navigation.SettingsRoute
@@ -132,6 +138,7 @@ import com.example.ui.screens.BackupManagerSection
 import com.example.ui.screens.BenchmarkSection
 import com.example.optimizer.model.OptimizerModule
 import com.example.optimizer.model.OptimizerPreset
+import com.example.ui.screens.LicensePackagesScreen
 import com.example.ui.screens.ProductsScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
@@ -255,6 +262,9 @@ fun ShellBridgeApp(
     val isBoostingRam by viewModel.isBoostingRam.collectAsStateWithLifecycle()
     val scripts by viewModel.scripts.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val licenseManager = remember(context) { LicenseManager.get(context) }
+    val licenseResult by licenseManager.state.collectAsStateWithLifecycle()
+    val activeTier = (licenseResult as? LicenseResult.Valid)?.info?.tier ?: LicenseTier.FREE
     val pendingShellLoad by viewModel.pendingShellLoad.collectAsStateWithLifecycle()
     val isExecuting by viewModel.isExecuting.collectAsStateWithLifecycle()
 
@@ -363,7 +373,7 @@ fun ShellBridgeApp(
                                         }
                                     }
                                     Text(
-                                        text = "APEX SHELL • ADB",
+                                        text = "GAME PRIME • SHELL ADB",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 9.5.sp,
                                             letterSpacing = 1.2.sp
@@ -597,6 +607,19 @@ fun ShellBridgeApp(
                     }
 
                     composable<ScriptsRoute> {
+                        if (!activeTier.allows(LicenseTier.STANDARD)) {
+                            TierLockedScreen(
+                                featureName = "Modul & Skrip",
+                                requiredTier = LicenseTier.STANDARD,
+                                currentTier = activeTier,
+                                onUpgradeClick = {
+                                    navController.navigate(LicensePackagesRoute(highlightTier = LicenseTier.STANDARD.name)) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onManageKeyClick = { navigateTo(SettingsRoute) }
+                            )
+                        } else {
                         val activeWebUiSession by viewModel.activeWebUiSession.collectAsStateWithLifecycle()
                         ScriptsScreen(
                             scripts = scripts,
@@ -632,6 +655,7 @@ fun ShellBridgeApp(
                             onExecuteWebUiCommand = { cmd, modDir -> viewModel.executeWebUiCommandBlocking(cmd, modDir) },
                             onNavigateToProducts = { navController.navigate(ProductsRoute) { launchSingleTop = true } }
                         )
+                        }
                     }
 
                     composable<TerminalRoute> {
@@ -773,7 +797,30 @@ fun ShellBridgeApp(
                         ProductsScreen(onBack = { navController.popBackStack() })
                     }
 
+                    composable<LicensePackagesRoute> { backStackEntry ->
+                        val args = backStackEntry.toRoute<LicensePackagesRoute>()
+                        LicensePackagesScreen(
+                            currentTier = activeTier,
+                            highlightTier = args.highlightTier,
+                            onBack = { navController.popBackStack() },
+                            onManageKeyClick = { navigateTo(SettingsRoute) }
+                        )
+                    }
+
                     composable<OptimizerRoute> {
+                        if (!activeTier.allows(LicenseTier.PRO)) {
+                            TierLockedScreen(
+                                featureName = "Game Optimizer & Boost",
+                                requiredTier = LicenseTier.PRO,
+                                currentTier = activeTier,
+                                onUpgradeClick = {
+                                    navController.navigate(LicensePackagesRoute(highlightTier = LicenseTier.PRO.name)) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onManageKeyClick = { navigateTo(SettingsRoute) }
+                            )
+                        } else {
                         val gameTelemetry by viewModel.gameTelemetry.collectAsStateWithLifecycle()
                         val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
                         val optimizerPreset by viewModel.optimizerPreset.collectAsStateWithLifecycle()
@@ -870,6 +917,7 @@ fun ShellBridgeApp(
                                 )
                             }
                         )
+                        }
                     }
 
                     composable<SettingsRoute> {
@@ -909,6 +957,15 @@ fun ShellBridgeApp(
                             onClearTerminal = {
                                 viewModel.clearTerminal()
                                 navigateTo(TerminalRoute)
+                            },
+                            onStopAllFeatures = {
+                                viewModel.setInAppFpsOverlay(false)
+                                viewModel.toggleSystemFpsOverlay(context, false)
+                                context.stopService(android.content.Intent(context, com.example.gamespace.OverlayService::class.java))
+                                context.stopService(android.content.Intent(context, com.example.gamespace.GameTurboService::class.java))
+                            },
+                            onNavigateToProducts = {
+                                navController.navigate(LicensePackagesRoute()) { launchSingleTop = true }
                             }
                         )
                     }
@@ -920,7 +977,10 @@ fun ShellBridgeApp(
             val fpsMetrics by viewModel.fpsMetrics.collectAsStateWithLifecycle()
             InAppFpsOverlay(
                 metrics = fpsMetrics,
-                onClose = { viewModel.setInAppFpsOverlay(false) }
+                onClose = { viewModel.setInAppFpsOverlay(false) },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 92.dp)
             )
         }
       }

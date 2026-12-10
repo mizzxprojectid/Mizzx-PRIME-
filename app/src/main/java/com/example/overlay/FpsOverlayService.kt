@@ -88,7 +88,7 @@ class FpsOverlayService : Service() {
         super.onCreate()
         startForegroundNotification()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        fpsMonitor = sharedMonitorProvider?.invoke() ?: FpsMonitor(applicationContext).also { it.start() }
+        fpsMonitor = (sharedMonitorProvider?.invoke() ?: FpsMonitor(applicationContext)).also { it.start() }
         attachOverlayWindow()
         _isOverlayRunning.value = true
 
@@ -223,8 +223,9 @@ class FpsOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (24 * density).roundToInt()
-            y = (120 * density).roundToInt()
+            x = (resources.displayMetrics.widthPixels - (175 * density)).roundToInt()
+                .coerceAtLeast((16 * density).roundToInt())
+            y = (44 * density).roundToInt()
         }
 
         container.setOnTouchListener(object : View.OnTouchListener {
