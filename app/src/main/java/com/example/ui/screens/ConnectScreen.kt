@@ -245,34 +245,25 @@ fun ConnectScreen(
                         val activity = context as? Activity
                         val energy = remember(context) { EnergyManager(context.applicationContext) }
                         val ads = remember(activity) { activity?.let { AdsManager(it) } }
-                        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
                         var adStatusMsg by remember { mutableStateOf<String?>(null) }
 
                         LaunchedEffect(Unit) {
                             SoundFx.init(context.applicationContext)
                             runCatching { MobileAds.initialize(context.applicationContext) {} }
                             ads?.load()
-                            while (true) {
-                                now = System.currentTimeMillis()
-                                energy.tick(now)
-                                delay(1000)
-                            }
+                            energy.sync()
                         }
 
                         val lifecycleOwner = LocalLifecycleOwner.current
                         DisposableEffect(lifecycleOwner, energy) {
                             val observer = LifecycleEventObserver { _, event ->
                                 if (event == Lifecycle.Event.ON_RESUME) {
-                                    val t = System.currentTimeMillis()
-                                    now = t
-                                    energy.tick(t)
+                                    energy.sync()
                                 }
                             }
                             lifecycleOwner.lifecycle.addObserver(observer)
                             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                         }
-
-                        val left = energy.leftSec(now)
 
                         PrimeSwitch(
                             label = if (energy.e >= 1) "Launch Engine (-1 ⚡)" else "Energi Habis",
@@ -293,7 +284,7 @@ fun ConnectScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 repeat(MAXE) { i ->
                                     Box(
@@ -328,7 +319,7 @@ fun ConnectScreen(
                                     text = if (energy.e >= MAXE) {
                                         "Energi Penuh (${energy.e}/$MAXE)"
                                     } else {
-                                        "Energi ${energy.e}/$MAXE • +1 dlm ${left / 60}:${"%02d".format(left % 60)}"
+                                        "Energi ${energy.e}/$MAXE • Tonton iklan untuk isi"
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = MonoFontFamily

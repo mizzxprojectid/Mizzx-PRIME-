@@ -134,8 +134,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
-const val MAXE = 5
-const val REGEN = 60_000L // 1 min per energy for demo / 30 mins for production
+const val MAXE = 10
 
 // true  = setelah saklar MODE PRIME + intro, langsung masuk dashboard (tanpa layar Home/Launch kedua).
 // false = tampilkan lagi layar Home + energi/iklan + animasi Launch seperti semula.
@@ -143,38 +142,27 @@ const val SKIP_HOME_SCREEN = true
 
 class EnergyManager(ctx: Context) {
     private val p = ctx.getSharedPreferences("gs1", 0)
-    var e by mutableIntStateOf(p.getInt("e", MAXE)); private set
-    private var et = p.getLong("et", System.currentTimeMillis())
+    var e by mutableIntStateOf(p.getInt("e", MAXE).coerceIn(0, MAXE)); private set
 
-    fun tick(now: Long = System.currentTimeMillis()) {
-        if (e >= MAXE) et = now else {
-            val k = ((now - et) / REGEN).toInt()
-            if (k > 0) {
-                e = minOf(MAXE, e + k)
-                et = if (e >= MAXE) now else et + k * REGEN
-            }
-        }
-        save()
+    fun sync() {
+        e = p.getInt("e", MAXE).coerceIn(0, MAXE)
     }
 
-    fun leftSec(now: Long) = if (e >= MAXE) 0L else ((REGEN - (now - et)) / 1000).coerceAtLeast(0)
     fun spend(): Boolean {
-        tick()
+        sync()
         if (e < 1) return false
-        if (e == MAXE) et = System.currentTimeMillis()
         e--
         save()
         return true
     }
 
-    fun add() {
-        tick()
-        e = minOf(MAXE, e + 1)
-        if (e >= MAXE) et = System.currentTimeMillis()
+    fun add(amount: Int = 1) {
+        sync()
+        e = minOf(MAXE, e + amount)
         save()
     }
 
-    private fun save() = p.edit().putInt("e", e).putLong("et", et).apply()
+    private fun save() = p.edit().putInt("e", e).apply()
 }
 
 class AdsManager(private val a: Activity) {
@@ -537,15 +525,9 @@ fun HomeScreen(
     onWatchAd: () -> Unit,
     onBackToMain: () -> Unit
 ) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
-        while (true) {
-            energy.tick()
-            now = System.currentTimeMillis()
-            delay(1000)
-        }
+        energy.sync()
     }
-    val left = energy.leftSec(now)
 
     Column(
         modifier = Modifier
@@ -645,7 +627,7 @@ fun HomeScreen(
 
                 // Tampilan Energi dan Batere Stamina di bawah Launch Engine
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         repeat(MAXE) { i ->
                             Box(
                                 Modifier
@@ -672,7 +654,7 @@ fun HomeScreen(
                             text = if (energy.e >= MAXE) {
                                 "Energi Penuh (${energy.e}/$MAXE)"
                             } else {
-                                "Energi ${energy.e}/$MAXE • +1 dlm ${left / 60}:${"%02d".format(left % 60)}"
+                                "Energi ${energy.e}/$MAXE • Tonton iklan untuk isi"
                             },
                             fontFamily = MonoFontFamily,
                             color = TextSecondaryDark,
