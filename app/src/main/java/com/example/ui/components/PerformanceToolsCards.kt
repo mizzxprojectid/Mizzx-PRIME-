@@ -798,6 +798,7 @@ fun SensitivityXySection(
     var showDialog by remember { mutableStateOf(false) }
     var sensX by remember { mutableIntStateOf(prefs.getInt("xy_sens_x", 110).coerceIn(50, 200)) }
     var sensY by remember { mutableIntStateOf(prefs.getInt("xy_sens_y", 150).coerceIn(50, 200)) }
+    var stabilAimMode by remember { mutableStateOf(prefs.getBoolean("xy_stabil_aim", true)) }
     var lastDeltaX by remember { mutableFloatStateOf(0f) }
     var lastDeltaY by remember { mutableFloatStateOf(0f) }
     var appliedNotice by remember { mutableStateOf<String?>(null) }
@@ -880,8 +881,9 @@ fun SensitivityXySection(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 listOf(
+                                    Triple("Drag Responsif", 115, 175),
+                                    Triple("Stabil Aim", 95, 105),
                                     Triple("Balanced 1:1", 100, 100),
-                                    Triple("Headshot Drag", 110, 165),
                                     Triple("Flick Shot", 160, 115),
                                     Triple("Ultra Max", 200, 200)
                                 ).forEach { (label, px, py) ->
@@ -890,6 +892,7 @@ fun SensitivityXySection(
                                         onClick = {
                                             sensX = px
                                             sensY = py
+                                            if (label == "Stabil Aim") stabilAimMode = true
                                         },
                                         label = { Text(label) }
                                     )
@@ -991,8 +994,40 @@ fun SensitivityXySection(
                             }
                         }
 
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = cs.surfaceContainerHigh.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Mode Stabil Aim (Anti-Jitter)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Hapus touch blocking & percepat transisi layar agar bidikan lebih konsisten (aman non-root).",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = stabilAimMode,
+                                    onCheckedChange = { stabilAimMode = it }
+                                )
+                            }
+                        }
+
                         Text(
-                            text = "Catatan non-root: sistem menerapkan pointer_speed & touch timeout via ADB/Shizuku; rasio X/Y juga jadi acuan sensitivitas in-game.",
+                            text = "Catatan aman non-root: tuning sentuhan sistem via ADB/Shizuku tanpa macro otomatis, aman dari deteksi ban game.",
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant
                         )
@@ -1044,19 +1079,26 @@ fun SensitivityXySection(
 
                             Button(
                                 onClick = {
-                                    prefs.edit().putInt("xy_sens_x", sensX).putInt("xy_sens_y", sensY).apply()
+                                    prefs.edit()
+                                        .putInt("xy_sens_x", sensX)
+                                        .putInt("xy_sens_y", sensY)
+                                        .putBoolean("xy_stabil_aim", stabilAimMode)
+                                        .apply()
                                     val avg = (sensX + sensY) / 2f
                                     val pointerSpeed = (((avg - 50f) / 150f) * 7f).roundToInt().coerceIn(0, 7)
                                     val holdMs = (260 - ((avg - 50f) / 150f * 130f)).roundToInt().coerceIn(120, 260)
-                                    onExecuteShellCommands(
-                                        listOf(
-                                            "settings put system pointer_speed $pointerSpeed",
-                                            "settings put secure long_press_timeout $holdMs",
-                                            "settings put secure multi_press_timeout $holdMs"
-                                        ),
-                                        false
-                                    )
-                                    appliedNotice = "Diterapkan: X=$sensX%, Y=$sensY% (Pointer +$pointerSpeed, Hold ${holdMs}ms)"
+                                    val cmds = buildList {
+                                        add("settings put system pointer_speed $pointerSpeed")
+                                        add("settings put secure long_press_timeout $holdMs")
+                                        add("settings put secure multi_press_timeout $holdMs")
+                                        if (stabilAimMode) {
+                                            add("settings put secure touch_blocking_period 0")
+                                            add("settings put global transition_animation_scale 0")
+                                        }
+                                    }
+                                    onExecuteShellCommands(cmds, false)
+                                    val stabilLabel = if (stabilAimMode) " + Stabil Aim" else ""
+                                    appliedNotice = "Diterapkan: X=$sensX%, Y=$sensY% (Pointer +$pointerSpeed, Hold ${holdMs}ms$stabilLabel)"
                                 },
                                 enabled = isShellConnected,
                                 modifier = Modifier.weight(1.3f).height(46.dp),
