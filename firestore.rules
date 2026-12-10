@@ -98,7 +98,7 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() &&
              request.auth.token.email_verified == true &&
-             request.auth.token.email == 'mizwar776@gmail.com';
+             request.auth.token.email == 'GANTI_DENGAN_EMAIL_ADMIN@gmail.com';
     }
 
     // Online Short-Key licenses (format MZX-XXXX-XXXX)
@@ -114,6 +114,7 @@ service cloud.firestore {
                        isValidShortKeyId(code) &&
                        existing().active == true &&
                        existing().boundDeviceId == null &&
+                       (!('allowAllDevices' in existing()) || existing().allowAllDevices == false) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['boundDeviceId', 'expiryDay', 'claimedAt']) &&
                        incoming().boundDeviceId is string &&
                        incoming().boundDeviceId.size() >= 8 &&

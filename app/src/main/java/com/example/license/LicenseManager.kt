@@ -78,14 +78,21 @@ class LicenseManager private constructor(context: Context) {
         if (expiryDay != 0L && today > expiryDay) {
             return LicenseResult.Invalid(LicenseError.EXPIRED)
         }
+        val deviceBound = prefs.getBoolean(KEY_ONLINE_DEVICE_BOUND, true)
         return LicenseResult.Valid(
             LicenseInfo(
                 tier = tier,
                 expiryDay = expiryDay,
-                deviceBound = true,
+                deviceBound = deviceBound,
                 serial = code
             )
         )
+    }
+
+    private fun parseTier(raw: String?): LicenseTier = when (raw?.uppercase()) {
+        "PRO" -> LicenseTier.PRO
+        "FREE" -> LicenseTier.FREE
+        else -> LicenseTier.STANDARD
     }
 
     /** Verifikasi key offline (MZX1-...) secara sinkron. */
@@ -98,6 +105,7 @@ class LicenseManager private constructor(context: Context) {
                 .remove(KEY_ONLINE_ACTIVE)
                 .remove(KEY_ONLINE_TIER)
                 .remove(KEY_ONLINE_EXPIRY_DAY)
+                .remove(KEY_ONLINE_DEVICE_BOUND)
                 .apply()
             _state.value = result
         }
@@ -123,41 +131,46 @@ class LicenseManager private constructor(context: Context) {
             if (!active) {
                 return LicenseResult.Invalid(LicenseError.KEY_REVOKED)
             }
-            val tierStr = (snap.getString("tier") ?: "STANDARD").uppercase()
-            val tier = if (tierStr == "PRO") LicenseTier.PRO else LicenseTier.STANDARD
+            val tier = parseTier(snap.getString("tier"))
+            val allowAllDevices = snap.getBoolean("allowAllDevices") ?: false
             val durationDays = snap.getLong("durationDays") ?: 0L
             val existingDevice = snap.getString("boundDeviceId")
-
-            if (!existingDevice.isNullOrBlank() && existingDevice != deviceIdDisplay) {
-                return LicenseResult.Invalid(LicenseError.WRONG_DEVICE)
-            }
+            val today = nowMs / 86_400_000L
 
             var finalExpiryDay = snap.getLong("expiryDay") ?: 0L
-            if (existingDevice.isNullOrBlank()) {
-                val today = nowMs / 86_400_000L
-                finalExpiryDay = if (durationDays <= 0L) 0L else today + durationDays
-                db.runTransaction { tx ->
-                    val fresh = tx.get(docRef)
-                    val curBound = fresh.getString("boundDeviceId")
-                    if (!curBound.isNullOrBlank() && curBound != deviceIdDisplay) {
-                        throw IllegalStateException("WRONG_DEVICE")
-                    }
-                    if (curBound.isNullOrBlank()) {
-                        tx.update(
-                            docRef,
-                            mapOf(
-                                "boundDeviceId" to deviceIdDisplay,
-                                "expiryDay" to finalExpiryDay,
-                                "claimedAt" to FieldValue.serverTimestamp()
+            if (allowAllDevices) {
+                if (finalExpiryDay <= 0L) {
+                    finalExpiryDay = if (durationDays <= 0L) 0L else today + durationDays
+                }
+            } else {
+                if (!existingDevice.isNullOrBlank() && existingDevice != deviceIdDisplay) {
+                    return LicenseResult.Invalid(LicenseError.WRONG_DEVICE)
+                }
+
+                if (existingDevice.isNullOrBlank()) {
+                    finalExpiryDay = if (durationDays <= 0L) 0L else today + durationDays
+                    db.runTransaction { tx ->
+                        val fresh = tx.get(docRef)
+                        val curBound = fresh.getString("boundDeviceId")
+                        if (!curBound.isNullOrBlank() && curBound != deviceIdDisplay) {
+                            throw IllegalStateException("WRONG_DEVICE")
+                        }
+                        if (curBound.isNullOrBlank()) {
+                            tx.update(
+                                docRef,
+                                mapOf(
+                                    "boundDeviceId" to deviceIdDisplay,
+                                    "expiryDay" to finalExpiryDay,
+                                    "claimedAt" to FieldValue.serverTimestamp()
+                                )
                             )
-                        )
-                    } else {
-                        finalExpiryDay = fresh.getLong("expiryDay") ?: finalExpiryDay
-                    }
-                }.await()
+                        } else {
+                            finalExpiryDay = fresh.getLong("expiryDay") ?: finalExpiryDay
+                        }
+                    }.await()
+                }
             }
 
-            val today = nowMs / 86_400_000L
             if (finalExpiryDay != 0L && today > finalExpiryDay) {
                 return LicenseResult.Invalid(LicenseError.EXPIRED)
             }
@@ -167,6 +180,7 @@ class LicenseManager private constructor(context: Context) {
                 .putBoolean(KEY_ONLINE_ACTIVE, true)
                 .putInt(KEY_ONLINE_TIER, tier.code)
                 .putLong(KEY_ONLINE_EXPIRY_DAY, finalExpiryDay)
+                .putBoolean(KEY_ONLINE_DEVICE_BOUND, !allowAllDevices)
                 .putLong(KEY_LAST_SEEN, nowMs)
                 .apply()
 
@@ -174,7 +188,7 @@ class LicenseManager private constructor(context: Context) {
                 LicenseInfo(
                     tier = tier,
                     expiryDay = finalExpiryDay,
-                    deviceBound = true,
+                    deviceBound = !allowAllDevices,
                     serial = shortCode
                 )
             )
@@ -202,24 +216,31 @@ class LicenseManager private constructor(context: Context) {
                 return
             }
             val active = snap.getBoolean("active") ?: false
+            val allowAllDevices = snap.getBoolean("allowAllDevices") ?: false
             val bound = snap.getString("boundDeviceId")
             if (!active) {
                 prefs.edit().putBoolean(KEY_ONLINE_ACTIVE, false).apply()
                 _state.value = LicenseResult.Invalid(LicenseError.KEY_REVOKED)
                 return
             }
-            if (!bound.isNullOrBlank() && bound != deviceIdDisplay) {
+            if (!allowAllDevices && !bound.isNullOrBlank() && bound != deviceIdDisplay) {
                 prefs.edit().putBoolean(KEY_ONLINE_ACTIVE, false).apply()
                 _state.value = LicenseResult.Invalid(LicenseError.WRONG_DEVICE)
                 return
             }
-            val tierStr = (snap.getString("tier") ?: "STANDARD").uppercase()
-            val tier = if (tierStr == "PRO") LicenseTier.PRO else LicenseTier.STANDARD
-            val expiryDay = snap.getLong("expiryDay") ?: 0L
+            val tier = parseTier(snap.getString("tier"))
+            val docExpiry = snap.getLong("expiryDay") ?: 0L
+            val durationDays = snap.getLong("durationDays") ?: 0L
+            val expiryDay = if (allowAllDevices && docExpiry == 0L && durationDays > 0L) {
+                prefs.getLong(KEY_ONLINE_EXPIRY_DAY, 0L)
+            } else {
+                docExpiry
+            }
             prefs.edit()
                 .putBoolean(KEY_ONLINE_ACTIVE, true)
                 .putInt(KEY_ONLINE_TIER, tier.code)
                 .putLong(KEY_ONLINE_EXPIRY_DAY, expiryDay)
+                .putBoolean(KEY_ONLINE_DEVICE_BOUND, !allowAllDevices)
                 .putLong(KEY_LAST_SEEN, nowMs)
                 .apply()
             check(nowMs)
@@ -232,6 +253,7 @@ class LicenseManager private constructor(context: Context) {
             .remove(KEY_ONLINE_ACTIVE)
             .remove(KEY_ONLINE_TIER)
             .remove(KEY_ONLINE_EXPIRY_DAY)
+            .remove(KEY_ONLINE_DEVICE_BOUND)
             .apply()
         _state.value = LicenseResult.Invalid(LicenseError.MISSING)
     }
@@ -258,6 +280,7 @@ class LicenseManager private constructor(context: Context) {
         private const val KEY_ONLINE_ACTIVE = "online_active"
         private const val KEY_ONLINE_TIER = "online_tier"
         private const val KEY_ONLINE_EXPIRY_DAY = "online_expiry_day"
+        private const val KEY_ONLINE_DEVICE_BOUND = "online_device_bound"
         private const val COLLECTION_LICENSES = "licenses"
         private const val BROKEN_ANDROID_ID = "9774d56d682e549c"
 
