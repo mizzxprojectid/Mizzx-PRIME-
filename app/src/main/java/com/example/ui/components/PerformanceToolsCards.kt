@@ -7,11 +7,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -203,14 +206,15 @@ fun ArtCompilerSection(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
                     .clickable { if (!isCompiling) showDialog = false },
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .widthIn(max = 760.dp)
                         .clickable(enabled = false) {},
                     shape = RoundedCornerShape(20.dp),
                     color = cs.surface,
@@ -433,14 +437,15 @@ fun PerformanceRefreshSection(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
                     .clickable { showDialog = false },
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .widthIn(max = 760.dp)
                         .clickable(enabled = false) {},
                     shape = RoundedCornerShape(20.dp),
                     color = cs.surface,
@@ -450,8 +455,9 @@ fun PerformanceRefreshSection(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -591,7 +597,7 @@ fun PerformanceRefreshSection(
                                     appliedNotice = "Diterapkan: Perf=${if (fixedPerfEnabled) "ON" else "OFF"}, Layar=$hzLabel"
                                 },
                                 enabled = isShellConnected,
-                                modifier = Modifier.weight(1.3f).height(46.dp),
+                                modifier = Modifier.weight(1.3f).height(44.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Text("Terapkan", fontWeight = FontWeight.Bold)
@@ -638,14 +644,15 @@ fun AnimationSnappinessSection(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
                     .clickable { showDialog = false },
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .widthIn(max = 760.dp)
                         .clickable(enabled = false) {},
                     shape = RoundedCornerShape(20.dp),
                     color = cs.surface,
@@ -655,8 +662,9 @@ fun AnimationSnappinessSection(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -823,122 +831,148 @@ fun SensitivityXySection(
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
                     .clickable { showDialog = false },
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .widthIn(max = 760.dp)
                         .clickable(enabled = false) {},
                     shape = RoundedCornerShape(20.dp),
                     color = cs.surface,
                     tonalElevation = 8.dp,
                     border = BorderStroke(1.dp, cs.outlineVariant)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 600.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val isWide = maxWidth >= 500.dp
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            // Pinned Header
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = accent.copy(alpha = 0.2f),
-                                    modifier = Modifier.size(36.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Rounded.ControlCamera, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = accent.copy(alpha = 0.2f),
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Rounded.ControlCamera, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                    Column {
+                                        Text("Sensitivitas X + Y", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("Sumbu X (kiri/kanan) & Sumbu Y (drag atas/bawah)", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                                     }
                                 }
-                                Column {
-                                    Text("Sensitivitas X + Y", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text("Sumbu X (kiri/kanan) & Sumbu Y (drag atas/bawah)", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                                IconButton(onClick = { showDialog = false }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Tutup", modifier = Modifier.size(18.dp))
                                 }
                             }
-                            IconButton(onClick = { showDialog = false }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Tutup", modifier = Modifier.size(18.dp))
-                            }
-                        }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Preset Cepat", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            // Scrollable Middle Content
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                listOf(
-                                    Triple("Drag Responsif", 115, 175),
-                                    Triple("Stabil Aim", 95, 105),
-                                    Triple("Balanced 1:1", 100, 100),
-                                    Triple("Flick Shot", 160, 115),
-                                    Triple("Ultra Max", 200, 200)
-                                ).forEach { (label, px, py) ->
-                                    FilterChip(
-                                        selected = sensX == px && sensY == py,
-                                        onClick = {
-                                            sensX = px
-                                            sensY = py
-                                            if (label == "Stabil Aim") stabilAimMode = true
-                                        },
-                                        label = { Text(label) }
-                                    )
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Preset Cepat", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(
+                                            Triple("Drag Responsif", 115, 175),
+                                            Triple("Stabil Aim", 95, 105),
+                                            Triple("Balanced 1:1", 100, 100),
+                                            Triple("Flick Shot", 160, 115),
+                                            Triple("Ultra Max", 200, 200)
+                                        ).forEach { (label, px, py) ->
+                                            FilterChip(
+                                                selected = sensX == px && sensY == py,
+                                                onClick = {
+                                                    sensX = px
+                                                    sensY = py
+                                                    if (label == "Stabil Aim") stabilAimMode = true
+                                                },
+                                                label = { Text(label) }
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                        }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Sumbu X (Horizontal)", style = MaterialTheme.typography.labelMedium)
-                                Text(
-                                    text = "$sensX%",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
-                                    fontWeight = FontWeight.Bold,
-                                    color = accent
-                                )
-                            }
-                            Slider(
-                                value = sensX.toFloat(),
-                                onValueChange = { sensX = ((it / 5f).roundToInt() * 5).coerceIn(50, 200) },
-                                valueRange = 50f..200f
-                            )
-                        }
+                                val sliderX: @Composable (Modifier) -> Unit = { mod ->
+                                    Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("Sumbu X (Horizontal)", style = MaterialTheme.typography.labelMedium)
+                                            Text(
+                                                text = "$sensX%",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                                                fontWeight = FontWeight.Bold,
+                                                color = accent
+                                            )
+                                        }
+                                        Slider(
+                                            value = sensX.toFloat(),
+                                            onValueChange = { sensX = ((it / 5f).roundToInt() * 5).coerceIn(50, 200) },
+                                            valueRange = 50f..200f
+                                        )
+                                    }
+                                }
+                                val sliderY: @Composable (Modifier) -> Unit = { mod ->
+                                    Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("Sumbu Y (Vertikal / Drag)", style = MaterialTheme.typography.labelMedium)
+                                            Text(
+                                                text = "$sensY%",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                                                fontWeight = FontWeight.Bold,
+                                                color = cs.secondary
+                                            )
+                                        }
+                                        Slider(
+                                            value = sensY.toFloat(),
+                                            onValueChange = { sensY = ((it / 5f).roundToInt() * 5).coerceIn(50, 200) },
+                                            valueRange = 50f..200f
+                                        )
+                                    }
+                                }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text("Sumbu Y (Vertikal / Drag)", style = MaterialTheme.typography.labelMedium)
-                                Text(
-                                    text = "$sensY%",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
-                                    fontWeight = FontWeight.Bold,
-                                    color = cs.secondary
-                                )
-                            }
-                            Slider(
-                                value = sensY.toFloat(),
-                                onValueChange = { sensY = ((it / 5f).roundToInt() * 5).coerceIn(50, 200) },
-                                valueRange = 50f..200f
-                            )
-                        }
+                                if (isWide) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        sliderX(Modifier.weight(1f))
+                                        sliderY(Modifier.weight(1f))
+                                    }
+                                } else {
+                                    sliderX(Modifier.fillMaxWidth())
+                                    sliderY(Modifier.fillMaxWidth())
+                                }
 
                         // Touch test pad untuk merasakan perbedaan rasio X dan Y
                         val scaledX = (abs(lastDeltaX) * (sensX / 100f)).roundToInt()
@@ -1050,15 +1084,18 @@ fun SensitivityXySection(
                             )
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    sensX = 100
-                                    sensY = 100
-                                    prefs.edit().putInt("xy_sens_x", 100).putInt("xy_sens_y", 100).apply()
+                            } // end scrollable middle
+
+                            // Pinned Action Bar
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        sensX = 100
+                                        sensY = 100
+                                        prefs.edit().putInt("xy_sens_x", 100).putInt("xy_sens_y", 100).apply()
                                     onExecuteShellCommands(
                                         listOf(
                                             "settings put system pointer_speed 0",
@@ -1112,4 +1149,5 @@ fun SensitivityXySection(
             }
         }
     }
+}
 }

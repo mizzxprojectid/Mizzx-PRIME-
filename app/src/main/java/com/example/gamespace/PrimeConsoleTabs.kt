@@ -1,11 +1,14 @@
 package com.example.gamespace
 
+import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -102,7 +105,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -140,8 +146,21 @@ private val CROSSHAIR_COLORS = mapOf(
     "#00FF88" to Color(0xFF00FF88),
     "#FF3B30" to Color(0xFFFF3B30),
     "#00E5FF" to Color(0xFF00E5FF),
-    "#FFD60A" to Color(0xFFFFD60A)
+    "#FFD60A" to Color(0xFFFFD60A),
+    "#FFFFFF" to Color(0xFFFFFFFF),
+    "#D946EF" to Color(0xFFD946EF)
 )
+
+private fun syncCrosshairAndNotify(ctx: Context, cfg: CrosshairConfig) {
+    PrimeStore.saveCrosshairConfig(ctx, cfg)
+    if (OverlayService.isRunning) {
+        runCatching {
+            ctx.startService(
+                Intent(ctx, OverlayService::class.java).setAction(OverlayService.ACTION_REFRESH_CROSSHAIR)
+            )
+        }
+    }
+}
 
 @Composable
 fun GameTabContent(
@@ -935,38 +954,155 @@ fun TweakTabContent(
                     }
 
                     ConfigSwitch(
-                        label = "Crosshair (Titik Bidik)",
-                        subtitle = "Tampilkan bidikan presisi di tengah layar selama Overlay aktif.",
+                        label = "Crosshair Overlay Custom",
+                        subtitle = "Titik bidik presisi di atas layar game dengan bentuk, ukuran, warna & offset.",
                         checked = crosshair.enabled,
                         onChange = {
                             crosshair = crosshair.copy(enabled = it)
-                            PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                            syncCrosshairAndNotify(ctx, crosshair)
                         },
                         icon = Icons.Filled.CenterFocusStrong,
                         iconTint = ApexEmerald
                     )
                     if (crosshair.enabled) {
+                        CrosshairLivePreviewBox(config = crosshair)
+
+                        Text(
+                            "Bentuk Reticle",
+                            color = TextSecondaryDark,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                         OptionChipRow(
-                            options = listOf("0" to "Titik", "1" to "Plus (+)", "2" to "Lingkar"),
+                            options = listOf(
+                                "0" to "Titik",
+                                "1" to "Plus (+)",
+                                "2" to "Lingkar",
+                                "3" to "Silang (✕)",
+                                "4" to "T-Aim"
+                            ),
                             selected = crosshair.style.toString(),
                             onSelect = {
                                 crosshair = crosshair.copy(style = it.toIntOrNull() ?: 1)
-                                PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                                syncCrosshairAndNotify(ctx, crosshair)
                             }
+                        )
+
+                        Text(
+                            "Warna Reticle",
+                            color = TextSecondaryDark,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                         OptionChipRow(
                             options = listOf(
                                 "#00FF88" to "Hijau",
                                 "#FF3B30" to "Merah",
                                 "#00E5FF" to "Cyan",
-                                "#FFD60A" to "Kuning"
+                                "#FFD60A" to "Kuning",
+                                "#FFFFFF" to "Putih",
+                                "#D946EF" to "Ungu"
                             ),
                             selected = crosshair.colorHex,
                             onSelect = {
                                 crosshair = crosshair.copy(colorHex = it)
-                                PrimeStore.saveCrosshairConfig(ctx, crosshair)
+                                syncCrosshairAndNotify(ctx, crosshair)
                             },
                             colorDots = CROSSHAIR_COLORS
+                        )
+
+                        CrosshairSliderRow(
+                            label = "Ukuran",
+                            valueText = "${crosshair.sizeDp} dp",
+                            value = crosshair.sizeDp.toFloat(),
+                            range = 10f..36f,
+                            onChange = {
+                                crosshair = crosshair.copy(sizeDp = it.roundToInt().coerceIn(10, 36))
+                                syncCrosshairAndNotify(ctx, crosshair)
+                            }
+                        )
+                        CrosshairSliderRow(
+                            label = "Ketebalan Garis",
+                            valueText = "${crosshair.thicknessDp} dp",
+                            value = crosshair.thicknessDp.toFloat(),
+                            range = 1f..4f,
+                            onChange = {
+                                crosshair = crosshair.copy(thicknessDp = it.roundToInt().coerceIn(1, 4))
+                                syncCrosshairAndNotify(ctx, crosshair)
+                            }
+                        )
+                        CrosshairSliderRow(
+                            label = "Celah Tengah",
+                            valueText = "${crosshair.gapDp} dp",
+                            value = crosshair.gapDp.toFloat(),
+                            range = 0f..8f,
+                            onChange = {
+                                crosshair = crosshair.copy(gapDp = it.roundToInt().coerceIn(0, 8))
+                                syncCrosshairAndNotify(ctx, crosshair)
+                            }
+                        )
+                        CrosshairSliderRow(
+                            label = "Opasitas",
+                            valueText = "${crosshair.opacityPct}%",
+                            value = crosshair.opacityPct.toFloat(),
+                            range = 35f..100f,
+                            onChange = {
+                                crosshair = crosshair.copy(opacityPct = it.roundToInt().coerceIn(35, 100))
+                                syncCrosshairAndNotify(ctx, crosshair)
+                            }
+                        )
+
+                        ConfigSwitch(
+                            label = "Outline Kontras",
+                            subtitle = "Garis tepi gelap agar reticle tetap jelas di map terang.",
+                            checked = crosshair.outlineEnabled,
+                            onChange = {
+                                crosshair = crosshair.copy(outlineEnabled = it)
+                                syncCrosshairAndNotify(ctx, crosshair)
+                            },
+                            icon = Icons.Filled.Visibility,
+                            iconTint = NeonCyan
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Offset Posisi: X ${crosshair.offsetX}px • Y ${crosshair.offsetY}px",
+                                color = TextSecondaryDark,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            TextButton(
+                                onClick = {
+                                    crosshair = crosshair.copy(offsetX = 0, offsetY = 0)
+                                    syncCrosshairAndNotify(ctx, crosshair)
+                                }
+                            ) {
+                                Text("Reset (0,0)", color = ApexEmerald, fontSize = 11.sp)
+                            }
+                        }
+                        CrosshairSliderRow(
+                            label = "Geser X",
+                            valueText = "${crosshair.offsetX} px",
+                            value = crosshair.offsetX.toFloat(),
+                            range = -24f..24f,
+                            onChange = {
+                                crosshair = crosshair.copy(offsetX = it.roundToInt().coerceIn(-24, 24))
+                                syncCrosshairAndNotify(ctx, crosshair)
+                            }
+                        )
+                        CrosshairSliderRow(
+                            label = "Geser Y",
+                            valueText = "${crosshair.offsetY} px",
+                            value = crosshair.offsetY.toFloat(),
+                            range = -24f..24f,
+                            onChange = {
+                                crosshair = crosshair.copy(offsetY = it.roundToInt().coerceIn(-24, 24))
+                                syncCrosshairAndNotify(ctx, crosshair)
+                            }
                         )
                     }
                 }
@@ -1504,5 +1640,117 @@ fun GameDetailBottomSheet(
             }
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+
+@Composable
+private fun CrosshairLivePreviewBox(config: CrosshairConfig) {
+    val baseColor = CROSSHAIR_COLORS[config.colorHex] ?: Color(0xFF00FF88)
+    val fgColor = baseColor.copy(alpha = (config.opacityPct.coerceIn(35, 100) / 100f))
+    val outlineColor = Color.Black.copy(alpha = (config.opacityPct.coerceIn(35, 100) / 100f) * 0.85f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF091118)),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            // Grid halus
+            val gridPaint = Color.White.copy(alpha = 0.05f)
+            val step = 18.dp.toPx()
+            var gx = step
+            while (gx < w) {
+                drawLine(gridPaint, Offset(gx, 0f), Offset(gx, h), strokeWidth = 1f)
+                gx += step
+            }
+            var gy = step
+            while (gy < h) {
+                drawLine(gridPaint, Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
+                gy += step
+            }
+
+            val cx = w / 2f + config.offsetX.toFloat()
+            val cy = h / 2f + config.offsetY.toFloat()
+            val r = (config.sizeDp / 2f).dp.toPx()
+            val gap = config.gapDp.dp.toPx()
+            val stroke = config.thicknessDp.dp.toPx().coerceAtLeast(2f)
+
+            fun drawPass(col: Color, sw: Float, dotPad: Float) {
+                when (config.style) {
+                    0 -> drawCircle(col, radius = ((config.thicknessDp + 1).dp.toPx()).coerceAtLeast(3f) + dotPad, center = Offset(cx, cy))
+                    2 -> {
+                        drawCircle(col, radius = r, center = Offset(cx, cy), style = Stroke(width = sw))
+                        drawCircle(col, radius = 2.dp.toPx() + dotPad, center = Offset(cx, cy))
+                    }
+                    3 -> {
+                        val d = r * 0.78f
+                        val g = gap * 0.78f
+                        drawLine(col, Offset(cx - d, cy - d), Offset(cx - g, cy - g), strokeWidth = sw, cap = StrokeCap.Round)
+                        drawLine(col, Offset(cx + g, cy + g), Offset(cx + d, cy + d), strokeWidth = sw, cap = StrokeCap.Round)
+                        drawLine(col, Offset(cx - d, cy + d), Offset(cx - g, cy + g), strokeWidth = sw, cap = StrokeCap.Round)
+                        drawLine(col, Offset(cx + g, cy - g), Offset(cx + d, cy - d), strokeWidth = sw, cap = StrokeCap.Round)
+                        drawCircle(col, radius = 1.dp.toPx() + dotPad, center = Offset(cx, cy))
+                    }
+                    4 -> {
+                        drawLine(col, Offset(cx - r, cy), Offset(cx - gap, cy), strokeWidth = sw, cap = StrokeCap.Round)
+                        drawLine(col, Offset(cx + gap, cy), Offset(cx + r, cy), strokeWidth = sw, cap = StrokeCap.Round)
+                        drawLine(col, Offset(cx, cy + gap), Offset(cx, cy + r), strokeWidth = sw, cap = StrokeCap.Round)
+                        drawCircle(col, radius = 1.dp.toPx() + dotPad, center = Offset(cx, cy))
+                    }
+                    else -> {
+                        drawLine(col, Offset(cx - r, cy), Offset(cx - gap, cy), strokeWidth = sw, cap = StrokeCap.Round)
+                        drawLine(col, Offset(cx + gap, cy), Offset(cx + r, cy), strokeWidth = sw, cap = StrokeCap.Round)
+                        drawLine(col, Offset(cx, cy - r), Offset(cx, cy - gap), strokeWidth = sw, cap = StrokeCap.Round)
+                        drawLine(col, Offset(cx, cy + gap), Offset(cx, cy + r), strokeWidth = sw, cap = StrokeCap.Round)
+                    }
+                }
+            }
+
+            if (config.outlineEnabled) {
+                drawPass(outlineColor, stroke + 2.dp.toPx(), 1.dp.toPx())
+            }
+            drawPass(fgColor, stroke, 0f)
+        }
+
+        Text(
+            text = "PREVIEW",
+            color = TextSecondaryDark.copy(alpha = 0.65f),
+            fontSize = 9.sp,
+            fontFamily = MonoFontFamily,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(8.dp)
+        )
+    }
+}
+
+@Composable
+private fun CrosshairSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, color = TextPrimaryDark, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(valueText, color = ApexEmerald, fontSize = 11.sp, fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range
+        )
     }
 }

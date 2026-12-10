@@ -175,13 +175,14 @@ private fun SmartSwitchDpiSheetDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
                 .clickable(onClick = onDismiss),
-            contentAlignment = Alignment.Center // Mengambang di tengah layar, tidak terpotong navbar bawah
+            contentAlignment = Alignment.Center
         ) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 760.dp)
                     .clickable(enabled = false) {},
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,

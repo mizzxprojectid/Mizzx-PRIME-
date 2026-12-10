@@ -21,12 +21,18 @@ data class OverlayConfig(
     val opacityPercent: Int = 90
 )
 
-/** Pengaturan crosshair overlay di tengah layar (0 = Titik, 1 = Plus, 2 = Lingkar). */
+/** Pengaturan crosshair overlay di tengah layar (0 = Titik, 1 = Plus, 2 = Lingkar, 3 = Silang, 4 = T-Aim). */
 data class CrosshairConfig(
     val enabled: Boolean = false,
     val style: Int = 1,
     val colorHex: String = "#00FF88",
-    val sizeDp: Int = 18
+    val sizeDp: Int = 18,
+    val thicknessDp: Int = 2,
+    val gapDp: Int = 3,
+    val opacityPct: Int = 95,
+    val outlineEnabled: Boolean = true,
+    val offsetX: Int = 0,
+    val offsetY: Int = 0
 )
 
 /** Skrip .sh yang dilampirkan ke satu game. */
@@ -158,18 +164,30 @@ object PrimeStore {
         val d = CrosshairConfig()
         return CrosshairConfig(
             enabled = p.getBoolean("ch_on", d.enabled),
-            style = p.getInt("ch_style", d.style).coerceIn(0, 2),
+            style = p.getInt("ch_style", d.style).coerceIn(0, 4),
             colorHex = p.getString("ch_color", d.colorHex) ?: d.colorHex,
-            sizeDp = p.getInt("ch_size", d.sizeDp).coerceIn(10, 32)
+            sizeDp = p.getInt("ch_size", d.sizeDp).coerceIn(10, 36),
+            thicknessDp = p.getInt("ch_thick", d.thicknessDp).coerceIn(1, 4),
+            gapDp = p.getInt("ch_gap", d.gapDp).coerceIn(0, 8),
+            opacityPct = p.getInt("ch_alpha", d.opacityPct).coerceIn(35, 100),
+            outlineEnabled = p.getBoolean("ch_outline", d.outlineEnabled),
+            offsetX = p.getInt("ch_ox", d.offsetX).coerceIn(-24, 24),
+            offsetY = p.getInt("ch_oy", d.offsetY).coerceIn(-24, 24)
         )
     }
 
     fun saveCrosshairConfig(ctx: Context, c: CrosshairConfig) {
         prefs(ctx).edit()
             .putBoolean("ch_on", c.enabled)
-            .putInt("ch_style", c.style)
+            .putInt("ch_style", c.style.coerceIn(0, 4))
             .putString("ch_color", c.colorHex)
-            .putInt("ch_size", c.sizeDp)
+            .putInt("ch_size", c.sizeDp.coerceIn(10, 36))
+            .putInt("ch_thick", c.thicknessDp.coerceIn(1, 4))
+            .putInt("ch_gap", c.gapDp.coerceIn(0, 8))
+            .putInt("ch_alpha", c.opacityPct.coerceIn(35, 100))
+            .putBoolean("ch_outline", c.outlineEnabled)
+            .putInt("ch_ox", c.offsetX.coerceIn(-24, 24))
+            .putInt("ch_oy", c.offsetY.coerceIn(-24, 24))
             .apply()
     }
 

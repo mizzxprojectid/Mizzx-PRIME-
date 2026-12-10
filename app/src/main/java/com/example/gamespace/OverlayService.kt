@@ -71,6 +71,8 @@ class OverlayService : Service() {
     companion object {
         const val ACTION_STOP = "STOP"
         const val ACTION_RUN_SCRIPT = "com.example.gamespace.ACTION_RUN_SCRIPT"
+        const val ACTION_REFRESH_CROSSHAIR = "com.example.gamespace.ACTION_REFRESH_CROSSHAIR"
+        @Volatile var isRunning: Boolean = false
         const val EXTRA_SCRIPT_PATHS = "script_paths"
         const val EXTRA_SESSION_TS = "session_ts"
         const val EXTRA_GAME_PKG = "game_pkg"
@@ -106,6 +108,12 @@ class OverlayService : Service() {
     private var isDockedRight: Boolean = false
 
     private var dpiBarView: LinearLayout? = null
+    private var crosshairBarView: LinearLayout? = null
+    private var sideFlyout: LinearLayout? = null
+    private var sideTitleText: TextView? = null
+    private val sideMenuViews = LinkedHashMap<String, Pair<String, LinearLayout>>()
+    private val sideMenuButtons = LinkedHashMap<String, TextView>()
+    private var activeSideMenu: String? = null
     private var termBoxView: LinearLayout? = null
 
     private var statsText: TextView? = null
@@ -162,6 +170,13 @@ class OverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Izinkan \"Tampil di atas aplikasi lain\" untuk overlay GAME PRIME.", Toast.LENGTH_LONG).show()
             stopSelf()
+            return START_NOT_STICKY
+        }
+
+        isRunning = true
+        if (i?.action == ACTION_REFRESH_CROSSHAIR && root != null) {
+            refreshCrosshairOverlay()
+            updateToggleChipStates()
             return START_NOT_STICKY
         }
 
@@ -285,7 +300,8 @@ class OverlayService : Service() {
         val ctx: Context = this
 
         val rootView = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
             background = buildEdgeSurfaceBg(expanded = false)
             elevation = dp(12).toFloat()
         }
@@ -418,6 +434,7 @@ class OverlayService : Service() {
         lateinit var tabShellBtn: TextView
 
         fun selectOverlayTab(index: Int) {
+            closeSideMenu()
             kontrolContainer.visibility = if (index == 0) View.VISIBLE else View.GONE
             toolsContainer.visibility = if (index == 1) View.VISIBLE else View.GONE
             shellContainer.visibility = if (index == 2) View.VISIBLE else View.GONE
@@ -467,183 +484,52 @@ class OverlayService : Service() {
         row2.addView(chip("Keluar", danger = true) { exitGame() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         kontrolContainer.addView(row2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
 
-        val dpiToggle = chip("Atur DPI ▾") {
-            val next = dpiBarView?.visibility != View.VISIBLE
-            dpiBarView?.visibility = if (next) View.VISIBLE else View.GONE
-        }
+        val dpiToggle = chip("Atur DPI ▸") { toggleSideMenu("dpi") }
+        sideMenuButtons["dpi"] = dpiToggle
         kontrolContainer.addView(dpiToggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
 
-        val dpiBar = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            visibility = View.GONE
-        }
-        dpiBarView = dpiBar
-        val dpiChips = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        dpiChips.addView(chip("Reset") { applyLiveDpi(null) })
-        listOf(500, 600, 720).forEach { dpVal ->
-            dpiChips.addView(
-                chip("${dpVal}dp") { applyLiveDpi(dpVal) },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
-            )
-        }
-        val dpiInput = EditText(ctx).apply {
-            hint = "dp"
-            setHintTextColor(MUTED)
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10f))
-            typeface = Typeface.MONOSPACE
-            setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_NUMBER
-            background = roundedBg(FIELD_BG, 7, Color.argb(85, 255, 255, 255))
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-            setOnTouchListener { v, ev ->
-                if (ev.action == MotionEvent.ACTION_DOWN) setWindowFocusable(true)
-                v.onTouchEvent(ev)
-            }
-        }
-        dpiChips.addView(dpiInput, LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) })
-        dpiChips.addView(
-            chip("Set") {
-                val v = dpiInput.text?.toString()?.trim()?.toIntOrNull()
-                if (v != null && v in 320..1200) {
-                    setWindowFocusable(false)
-                    applyLiveDpi(v)
-                } else {
-                    appendOutput("Masukkan angka DPI 320–1200.\n")
-                }
-            },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
-        )
-        val dpiScroll = HorizontalScrollView(ctx).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(dpiChips)
-        }
-        dpiBar.addView(dpiScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        kontrolContainer.addView(dpiBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        val chToggle = chip("Atur Crosshair ▸") { toggleSideMenu("crosshair") }
+        sideMenuButtons["crosshair"] = chToggle
+        kontrolContainer.addView(chToggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
 
         bodyCol.addView(kontrolContainer)
 
         // ---------- TAB 2: TOOLS GAMING (Semua fitur Tools kecuali Thermal Guard & Tekstur) ----------
+        val hyperBtn = chip("HyperBoost ▸") { toggleSideMenu("hyper") }
+        val artBtn = chip("ART ▸") { toggleSideMenu("art") }
+        val freezeBtn = chip("Freeze BG ▸") { toggleSideMenu("freeze") }
+        sideMenuButtons["hyper"] = hyperBtn
+        sideMenuButtons["art"] = artBtn
+        sideMenuButtons["freeze"] = freezeBtn
+
         val boostToolsRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        boostToolsRow.addView(
-            chip("HyperBoost") {
-                runOverlayToolCommand(
-                    "HyperBoost Ultra",
-                    "settings put system pointer_speed 7; settings put secure long_press_timeout 180; cmd power set-fixed-performance-mode-enabled true; pm trim-caches 999G"
-                )
-            },
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        )
-        boostToolsRow.addView(
-            chip("ART Speed") {
-                val pkg = gamePkg ?: detectedGamePkg
-                val cmd = if (!pkg.isNullOrBlank()) {
-                    "cmd package compile -m speed-profile -f $pkg"
-                } else {
-                    "cmd package bg-dexopt-job"
-                }
-                runOverlayToolCommand("ART Native Compiler", cmd)
-            },
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) }
-        )
-        boostToolsRow.addView(
-            chip("Freeze BG") {
-                runOverlayToolCommand(
-                    "Background Freezer",
-                    "am kill-all; pm trim-caches 999G"
-                )
-            },
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) }
-        )
+        boostToolsRow.addView(hyperBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        boostToolsRow.addView(artBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        boostToolsRow.addView(freezeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         toolsContainer.addView(boostToolsRow)
 
-        val subToolBars = mutableListOf<LinearLayout>()
-        fun makeSubBar(items: List<Pair<String, () -> Unit>>): LinearLayout {
-            val bar = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                visibility = View.GONE
-            }
-            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            items.forEachIndexed { idx, (label, action) ->
-                row.addView(
-                    chip(label) { action() },
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        if (idx > 0) marginStart = dp(4)
-                    }
-                )
-            }
-            val hsv = HorizontalScrollView(ctx).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(row)
-            }
-            bar.addView(hsv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            subToolBars.add(bar)
-            return bar
-        }
-
-        fun toggleSubBar(target: LinearLayout) {
-            val willShow = target.visibility != View.VISIBLE
-            subToolBars.forEach { it.visibility = View.GONE }
-            if (willShow) target.visibility = View.VISIBLE
-        }
-
-        val sensiXyBar = makeSubBar(
-            listOf(
-                "1:1" to { runOverlayToolCommand("Sensi X+Y 1:1", "settings put system pointer_speed 3; settings put secure long_press_timeout 220") },
-                "HS Drag" to { runOverlayToolCommand("Sensi X+Y Headshot", "settings put system pointer_speed 5; settings put secure long_press_timeout 160; settings put secure multi_press_timeout 160") },
-                "Flick" to { runOverlayToolCommand("Sensi X+Y Flick", "settings put system pointer_speed 5; settings put secure long_press_timeout 170") },
-                "Ultra" to { runOverlayToolCommand("Sensi X+Y Ultra", "settings put system pointer_speed 7; settings put secure long_press_timeout 120; settings put secure multi_press_timeout 120") },
-                "Reset" to { runOverlayToolCommand("Reset Sensi X+Y", "settings put system pointer_speed 0; settings put secure long_press_timeout 400") }
-            )
-        )
-        val touchBar = makeSubBar(
-            listOf(
-                "Normal" to { runOverlayToolCommand("Touch Normal", "settings put system pointer_speed 0; settings put secure long_press_timeout 400") },
-                "Fast" to { runOverlayToolCommand("Touch Fast", "settings put system pointer_speed 4; settings put secure long_press_timeout 200") },
-                "Pro" to { runOverlayToolCommand("Touch Pro", "settings put system pointer_speed 7; settings put secure long_press_timeout 150") }
-            )
-        )
-        val hzPerfBar = makeSubBar(
-            listOf(
-                "Perf ON" to { runOverlayToolCommand("Fixed Perf ON", "cmd power set-fixed-performance-mode-enabled true") },
-                "60Hz" to { runOverlayToolCommand("Lock 60Hz", "settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 60.0") },
-                "90Hz" to { runOverlayToolCommand("Lock 90Hz", "settings put system min_refresh_rate 90.0; settings put system peak_refresh_rate 90.0") },
-                "120Hz" to { runOverlayToolCommand("Lock 120Hz", "settings put system min_refresh_rate 120.0; settings put system peak_refresh_rate 120.0") },
-                "Auto" to { runOverlayToolCommand("Reset Hz & Perf", "cmd power set-fixed-performance-mode-enabled false; settings delete system min_refresh_rate; settings delete system peak_refresh_rate") }
-            )
-        )
-        val dnsBar = makeSubBar(
-            listOf(
-                "1.1.1.1" to { runOverlayToolCommand("DNS Cloudflare", "settings put global private_dns_mode hostname; settings put global private_dns_specifier one.one.one.one") },
-                "8.8.8.8" to { runOverlayToolCommand("DNS Google", "settings put global private_dns_mode hostname; settings put global private_dns_specifier dns.google") },
-                "AdGuard" to { runOverlayToolCommand("DNS AdGuard", "settings put global private_dns_mode hostname; settings put global private_dns_specifier dns.adguard.com") },
-                "Auto" to { runOverlayToolCommand("DNS Auto", "settings put global private_dns_mode opportunistic") }
-            )
-        )
-        val animBar = makeSubBar(
-            listOf(
-                "0.0x" to { runOverlayToolCommand("Animasi 0.0x", "settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.0") },
-                "0.5x" to { runOverlayToolCommand("Animasi 0.5x", "settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5") },
-                "1.0x" to { runOverlayToolCommand("Animasi 1.0x", "settings put global window_animation_scale 1.0; settings put global transition_animation_scale 1.0; settings put global animator_duration_scale 1.0") }
-            )
-        )
+                val sensiBtn = chip("Sensi X+Y ▸") { toggleSideMenu("sensi") }
+        val touchBtn = chip("Touch ▸") { toggleSideMenu("touch") }
+        val hzBtn = chip("Hz & Perf ▸") { toggleSideMenu("hz") }
+        sideMenuButtons["sensi"] = sensiBtn
+        sideMenuButtons["touch"] = touchBtn
+        sideMenuButtons["hz"] = hzBtn
 
         val toolsRow2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        toolsRow2.addView(chip("Sensi X+Y ▾") { toggleSubBar(sensiXyBar) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        toolsRow2.addView(chip("Touch ▾") { toggleSubBar(touchBar) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        toolsRow2.addView(chip("Hz & Perf ▾") { toggleSubBar(hzPerfBar) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        toolsRow2.addView(sensiBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        toolsRow2.addView(touchBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        toolsRow2.addView(hzBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         toolsContainer.addView(toolsRow2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
 
-        val toolsRow3 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        toolsRow3.addView(chip("DNS ▾") { toggleSubBar(dnsBar) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        toolsRow3.addView(chip("Anim ▾") { toggleSubBar(animBar) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        toolsContainer.addView(toolsRow3, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        val dnsBtn = chip("DNS ▸") { toggleSideMenu("dns") }
+        val animBtn = chip("Anim ▸") { toggleSideMenu("anim") }
+        sideMenuButtons["dns"] = dnsBtn
+        sideMenuButtons["anim"] = animBtn
 
-        subToolBars.forEach { bar ->
-            toolsContainer.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
-        }
+        val toolsRow3 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        toolsRow3.addView(dnsBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        toolsRow3.addView(animBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        toolsContainer.addView(toolsRow3, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
 
         bodyCol.addView(toolsContainer)
 
@@ -723,16 +609,343 @@ class OverlayService : Service() {
         panel = panelView
         rootView.addView(panelView)
 
-        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
+        // --- 3. Sub-Menu Samping (Flyout untuk fitur dengan banyak opsi) ---
+        val flyoutView = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(SIDEBAR_BG, 14, Color.argb(195, 56, 189, 248))
+            setPadding(dp(10), dp(9), dp(10), dp(10))
+            visibility = View.GONE
         }
+        sideFlyout = flyoutView
+
+        val flyoutHeader = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val flyoutTitle = TextView(ctx).apply {
+            text = "Pengaturan"
+            setTextColor(CYAN)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f))
+            typeface = Typeface.DEFAULT_BOLD
+            setSingleLine(true)
+        }
+        sideTitleText = flyoutTitle
+        val flyoutClose = chip("×", danger = true) { closeSideMenu() }.apply {
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+        }
+        flyoutHeader.addView(flyoutTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        flyoutHeader.addView(flyoutClose)
+        flyoutView.addView(flyoutHeader)
+
+        val flyoutScroll = ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
+        }
+        val flyoutBody = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+
+        fun addChipRow(parent: LinearLayout, items: List<Pair<String, () -> Unit>>, topDp: Int = 4) {
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            items.forEachIndexed { idx, (lbl, act) ->
+                row.addView(
+                    chip(lbl, onClick = act),
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (idx > 0) marginStart = dp(4)
+                    }
+                )
+            }
+            parent.addView(
+                row,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(topDp)
+                }
+            )
+        }
+
+        // Konten Flyout: Atur Crosshair
+        val chBar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        crosshairBarView = chBar
+        chBar.addView(sectionLabel("BENTUK RETICLE"))
+        addChipRow(chBar, listOf(
+            "Titik" to { updateOverlayCrosshair { it.copy(enabled = true, style = 0) } },
+            "Plus (+)" to { updateOverlayCrosshair { it.copy(enabled = true, style = 1) } },
+            "Lingkar" to { updateOverlayCrosshair { it.copy(enabled = true, style = 2) } }
+        ), topDp = 2)
+        addChipRow(chBar, listOf(
+            "Silang (✕)" to { updateOverlayCrosshair { it.copy(enabled = true, style = 3) } },
+            "T-Aim" to { updateOverlayCrosshair { it.copy(enabled = true, style = 4) } }
+        ))
+
+        chBar.addView(sectionLabel("UKURAN"))
+        addChipRow(chBar, listOf(
+            "Kecil" to { updateOverlayCrosshair { it.copy(enabled = true, sizeDp = 12) } },
+            "Sedang" to { updateOverlayCrosshair { it.copy(enabled = true, sizeDp = 18) } },
+            "Besar" to { updateOverlayCrosshair { it.copy(enabled = true, sizeDp = 26) } },
+            "XL" to { updateOverlayCrosshair { it.copy(enabled = true, sizeDp = 32) } }
+        ), topDp = 2)
+
+        chBar.addView(sectionLabel("TEBAL & KONTRAS"))
+        addChipRow(chBar, listOf(
+            "Tipis" to { updateOverlayCrosshair { it.copy(enabled = true, thicknessDp = 1) } },
+            "Normal" to { updateOverlayCrosshair { it.copy(enabled = true, thicknessDp = 2) } },
+            "Tebal" to { updateOverlayCrosshair { it.copy(enabled = true, thicknessDp = 3) } },
+            "Outline" to { updateOverlayCrosshair { it.copy(enabled = true, outlineEnabled = !it.outlineEnabled) } }
+        ), topDp = 2)
+
+        chBar.addView(sectionLabel("WARNA"))
+        addChipRow(chBar, listOf(
+            "Hijau" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#00FF88") } },
+            "Merah" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#FF3B30") } },
+            "Cyan" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#00E5FF") } }
+        ), topDp = 2)
+        addChipRow(chBar, listOf(
+            "Kuning" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#FFD60A") } },
+            "Putih" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#FFFFFF") } },
+            "Ungu" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#D946EF") } }
+        ))
+
+        chBar.addView(sectionLabel("GESER POSISI (PX)"))
+        addChipRow(chBar, listOf(
+            "←" to { updateOverlayCrosshair { it.copy(enabled = true, offsetX = (it.offsetX - 2).coerceIn(-24, 24)) } },
+            "↑" to { updateOverlayCrosshair { it.copy(enabled = true, offsetY = (it.offsetY - 2).coerceIn(-24, 24)) } },
+            "↓" to { updateOverlayCrosshair { it.copy(enabled = true, offsetY = (it.offsetY + 2).coerceIn(-24, 24)) } },
+            "→" to { updateOverlayCrosshair { it.copy(enabled = true, offsetX = (it.offsetX + 2).coerceIn(-24, 24)) } },
+            "0,0" to { updateOverlayCrosshair { it.copy(enabled = true, offsetX = 0, offsetY = 0) } }
+        ), topDp = 2)
+        flyoutBody.addView(chBar)
+
+        // Konten Flyout: Atur DPI
+        val dpiBar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        dpiBarView = dpiBar
+        dpiBar.addView(sectionLabel("PRESET DPI CEPAT"))
+        addChipRow(dpiBar, listOf(
+            "Reset" to { applyLiveDpi(null) },
+            "500dp" to { applyLiveDpi(500) },
+            "600dp" to { applyLiveDpi(600) },
+            "720dp" to { applyLiveDpi(720) }
+        ), topDp = 2)
+        dpiBar.addView(sectionLabel("CUSTOM DPI (320–1200)"))
+        val dpiCustomRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val dpiInput = EditText(ctx).apply {
+            hint = "contoh: 540"
+            setHintTextColor(MUTED)
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10f))
+            typeface = Typeface.MONOSPACE
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_NUMBER
+            background = roundedBg(FIELD_BG, 7, Color.argb(85, 255, 255, 255))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setOnTouchListener { v, ev ->
+                if (ev.action == MotionEvent.ACTION_DOWN) setWindowFocusable(true)
+                v.onTouchEvent(ev)
+            }
+        }
+        dpiCustomRow.addView(dpiInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        dpiCustomRow.addView(
+            chip("Terapkan") {
+                val v = dpiInput.text?.toString()?.trim()?.toIntOrNull()
+                if (v != null && v in 320..1200) {
+                    setWindowFocusable(false)
+                    applyLiveDpi(v)
+                } else {
+                    appendOutput("Masukkan angka DPI 320–1200.\n")
+                }
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
+        )
+        dpiBar.addView(dpiCustomRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+        flyoutBody.addView(dpiBar)
+
+        sideMenuViews.clear()
+        sideMenuViews["crosshair"] = "Atur Crosshair" to chBar
+        sideMenuViews["dpi"] = "Atur DPI" to dpiBar
+
+        fun buildToolsFlyout(
+            key: String,
+            title: String,
+            section: String,
+            rows: List<List<Pair<String, () -> Unit>>>
+        ) {
+            val box = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+            }
+            box.addView(sectionLabel(section))
+            rows.forEachIndexed { idx, rItems ->
+                addChipRow(box, rItems, topDp = if (idx == 0) 2 else 4)
+            }
+            flyoutBody.addView(box)
+            sideMenuViews[key] = title to box
+        }
+
+        buildToolsFlyout(
+            key = "hyper",
+            title = "HyperBoost Ultra",
+            section = "MODE BOOST PERFORMA",
+            rows = listOf(
+                listOf(
+                    "Ultra" to {
+                        runOverlayToolCommand(
+                            "HyperBoost Ultra",
+                            "settings put system pointer_speed 7; settings put secure long_press_timeout 180; cmd power set-fixed-performance-mode-enabled true; pm trim-caches 999G"
+                        )
+                    },
+                    "Balanced" to {
+                        runOverlayToolCommand(
+                            "HyperBoost Balanced",
+                            "settings put system pointer_speed 4; settings put secure long_press_timeout 220; cmd power set-fixed-performance-mode-enabled false"
+                        )
+                    },
+                    "Reset" to {
+                        runOverlayToolCommand(
+                            "Reset HyperBoost",
+                            "settings put system pointer_speed 0; settings put secure long_press_timeout 400; cmd power set-fixed-performance-mode-enabled false"
+                        )
+                    }
+                )
+            )
+        )
+
+        buildToolsFlyout(
+            key = "art",
+            title = "ART Native Compiler",
+            section = "OPTIMASI KOMPILASI GAME",
+            rows = listOf(
+                listOf(
+                    "Speed Profile" to {
+                        val pkg = gamePkg ?: detectedGamePkg
+                        val cmd = if (!pkg.isNullOrBlank()) "cmd package compile -m speed-profile -f $pkg" else "cmd package bg-dexopt-job"
+                        runOverlayToolCommand("ART Speed Profile", cmd)
+                    },
+                    "Full Speed" to {
+                        val pkg = gamePkg ?: detectedGamePkg
+                        val cmd = if (!pkg.isNullOrBlank()) "cmd package compile -m speed -f $pkg" else "cmd package bg-dexopt-job"
+                        runOverlayToolCommand("ART Full Speed", cmd)
+                    }
+                ),
+                listOf(
+                    "Everything" to {
+                        val pkg = gamePkg ?: detectedGamePkg
+                        val cmd = if (!pkg.isNullOrBlank()) "cmd package compile -m everything -f $pkg" else "cmd package bg-dexopt-job"
+                        runOverlayToolCommand("ART Everything", cmd)
+                    },
+                    "Dexopt All" to {
+                        runOverlayToolCommand("ART Bg-Dexopt", "cmd package bg-dexopt-job")
+                    }
+                )
+            )
+        )
+
+        buildToolsFlyout(
+            key = "freeze",
+            title = "Background Freezer",
+            section = "BERSIHKAN PROSES & CACHE",
+            rows = listOf(
+                listOf(
+                    "Kill + Trim" to { runOverlayToolCommand("Freeze + Trim", "am kill-all; pm trim-caches 999G") },
+                    "Kill BG" to { runOverlayToolCommand("Kill Background", "am kill-all") },
+                    "Trim Cache" to { runOverlayToolCommand("Trim Cache", "pm trim-caches 999G") }
+                )
+            )
+        )
+
+        buildToolsFlyout(
+            key = "sensi",
+            title = "Sensitivitas X + Y",
+            section = "PRESET SENSITIVITAS",
+            rows = listOf(
+                listOf(
+                    "1:1" to { runOverlayToolCommand("Sensi X+Y 1:1", "settings put system pointer_speed 3; settings put secure long_press_timeout 220") },
+                    "HS Drag" to { runOverlayToolCommand("Sensi X+Y Headshot", "settings put system pointer_speed 5; settings put secure long_press_timeout 160; settings put secure multi_press_timeout 160") },
+                    "Flick" to { runOverlayToolCommand("Sensi X+Y Flick", "settings put system pointer_speed 5; settings put secure long_press_timeout 170") }
+                ),
+                listOf(
+                    "Ultra" to { runOverlayToolCommand("Sensi X+Y Ultra", "settings put system pointer_speed 7; settings put secure long_press_timeout 120; settings put secure multi_press_timeout 120") },
+                    "Reset" to { runOverlayToolCommand("Reset Sensi X+Y", "settings put system pointer_speed 0; settings put secure long_press_timeout 400") }
+                )
+            )
+        )
+
+        buildToolsFlyout(
+            key = "touch",
+            title = "Touch Response",
+            section = "KECEPATAN SENTUHAN",
+            rows = listOf(
+                listOf(
+                    "Normal" to { runOverlayToolCommand("Touch Normal", "settings put system pointer_speed 0; settings put secure long_press_timeout 400") },
+                    "Fast" to { runOverlayToolCommand("Touch Fast", "settings put system pointer_speed 4; settings put secure long_press_timeout 200") },
+                    "Pro" to { runOverlayToolCommand("Touch Pro", "settings put system pointer_speed 7; settings put secure long_press_timeout 150") }
+                )
+            )
+        )
+
+        buildToolsFlyout(
+            key = "hz",
+            title = "Refresh Rate & Perf",
+            section = "MODE PERFORMA & LAYAR",
+            rows = listOf(
+                listOf(
+                    "Perf ON" to { runOverlayToolCommand("Fixed Perf ON", "cmd power set-fixed-performance-mode-enabled true") },
+                    "60Hz" to { runOverlayToolCommand("Lock 60Hz", "settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 60.0") },
+                    "90Hz" to { runOverlayToolCommand("Lock 90Hz", "settings put system min_refresh_rate 90.0; settings put system peak_refresh_rate 90.0") }
+                ),
+                listOf(
+                    "120Hz" to { runOverlayToolCommand("Lock 120Hz", "settings put system min_refresh_rate 120.0; settings put system peak_refresh_rate 120.0") },
+                    "Auto" to { runOverlayToolCommand("Reset Hz & Perf", "cmd power set-fixed-performance-mode-enabled false; settings delete system min_refresh_rate; settings delete system peak_refresh_rate") }
+                )
+            )
+        )
+
+        buildToolsFlyout(
+            key = "dns",
+            title = "DNS Gaming",
+            section = "PRIVATE DNS",
+            rows = listOf(
+                listOf(
+                    "1.1.1.1" to { runOverlayToolCommand("DNS Cloudflare", "settings put global private_dns_mode hostname; settings put global private_dns_specifier one.one.one.one") },
+                    "8.8.8.8" to { runOverlayToolCommand("DNS Google", "settings put global private_dns_mode hostname; settings put global private_dns_specifier dns.google") }
+                ),
+                listOf(
+                    "AdGuard" to { runOverlayToolCommand("DNS AdGuard", "settings put global private_dns_mode hostname; settings put global private_dns_specifier dns.adguard.com") },
+                    "Auto" to { runOverlayToolCommand("DNS Auto", "settings put global private_dns_mode opportunistic") }
+                )
+            )
+        )
+
+        buildToolsFlyout(
+            key = "anim",
+            title = "Skala Animasi",
+            section = "KECEPATAN TRANSISI UI",
+            rows = listOf(
+                listOf(
+                    "0.0x" to { runOverlayToolCommand("Animasi 0.0x", "settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.0") },
+                    "0.5x" to { runOverlayToolCommand("Animasi 0.5x", "settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5") },
+                    "1.0x" to { runOverlayToolCommand("Animasi 1.0x", "settings put global window_animation_scale 1.0; settings put global transition_animation_scale 1.0; settings put global animator_duration_scale 1.0") }
+                )
+            )
+        )
+
+        flyoutScroll.addView(flyoutBody)
+        flyoutView.addView(
+            flyoutScroll,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+            }
+        )
+        rootView.addView(flyoutView)
+
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 (if (keepScreenOn) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0),
@@ -831,17 +1044,71 @@ class OverlayService : Service() {
         wm.addView(rootView, lp)
     }
 
+    private fun toggleSideMenu(menu: String) {
+        if (activeSideMenu == menu) {
+            closeSideMenu()
+            return
+        }
+        val entry = sideMenuViews[menu] ?: return
+        activeSideMenu = menu
+        sideTitleText?.text = entry.first
+        sideMenuViews.forEach { (k, pair) ->
+            pair.second.visibility = if (k == menu) View.VISIBLE else View.GONE
+        }
+        sideMenuButtons.forEach { (k, btn) ->
+            styleToggle(btn, k == menu, if (k == "crosshair") GREEN else CYAN)
+        }
+        sideFlyout?.visibility = View.VISIBLE
+        snapToEdge(expanded = true)
+    }
+
+    private fun closeSideMenu() {
+        activeSideMenu = null
+        sideFlyout?.visibility = View.GONE
+        sideMenuViews.values.forEach { it.second.visibility = View.GONE }
+        sideMenuButtons.values.forEach { styleToggle(it, false, CYAN) }
+        if (panelOpen) snapToEdge(expanded = true)
+    }
+
     private fun snapToEdge(expanded: Boolean) {
         val lp = params ?: return
         val r = root ?: return
         val screenW = resources.displayMetrics.widthPixels
         val screenH = resources.displayMetrics.heightPixels
-        val targetW = if (expanded) dp(248).coerceAtMost(screenW - dp(24)) else dp(22)
+        val panelW = dp(248).coerceAtMost(screenW - dp(24))
+        val flyoutOpen = expanded && activeSideMenu != null
+        val flyoutW = if (flyoutOpen) dp(224).coerceAtMost((screenW - panelW - dp(20)).coerceAtLeast(dp(168))) else 0
+        val totalW = if (expanded) panelW + (if (flyoutOpen) flyoutW + dp(8) else 0) else dp(22)
 
-        r.background = buildEdgeSurfaceBg(expanded)
+        if (expanded) {
+            r.background = null
+            panel?.background = buildEdgeSurfaceBg(true)
+            panel?.layoutParams = LinearLayout.LayoutParams(panelW, LinearLayout.LayoutParams.WRAP_CONTENT)
+            val fly = sideFlyout
+            if (fly != null) {
+                val flyLp = LinearLayout.LayoutParams(flyoutW, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    if (isDockedRight) marginEnd = dp(8) else marginStart = dp(8)
+                }
+                fly.layoutParams = flyLp
+                val pIdx = r.indexOfChild(panel)
+                val fIdx = r.indexOfChild(fly)
+                if (pIdx >= 0 && fIdx >= 0) {
+                    if (isDockedRight && fIdx > pIdx) {
+                        r.removeView(fly)
+                        r.addView(fly, pIdx)
+                    } else if (!isDockedRight && fIdx < pIdx) {
+                        r.removeView(fly)
+                        r.addView(fly)
+                    }
+                }
+            }
+        } else {
+            r.background = buildEdgeSurfaceBg(false)
+        }
+
         toggleBtn?.text = if (isDockedRight) "›" else "‹"
-        lp.width = if (expanded) targetW else WindowManager.LayoutParams.WRAP_CONTENT
-        lp.x = if (isDockedRight) (screenW - targetW).coerceAtLeast(0) else 0
+        lp.width = if (expanded) totalW else WindowManager.LayoutParams.WRAP_CONTENT
+        lp.x = if (isDockedRight) (screenW - totalW).coerceAtLeast(0) else 0
         lp.y = lp.y.coerceIn(dp(8), (screenH - dp(84)).coerceAtLeast(dp(24)))
         runCatching { wm.updateViewLayout(r, lp) }
     }
@@ -850,6 +1117,12 @@ class OverlayService : Service() {
         panelOpen = open
         edgeHandleView?.visibility = if (open) View.GONE else View.VISIBLE
         panel?.visibility = if (open) View.VISIBLE else View.GONE
+        if (!open) {
+            activeSideMenu = null
+            sideFlyout?.visibility = View.GONE
+            sideMenuViews.values.forEach { it.second.visibility = View.GONE }
+            sideMenuButtons.values.forEach { styleToggle(it, false, CYAN) }
+        }
         val lp = params ?: return
         if (!open) {
             lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -1307,61 +1580,111 @@ class OverlayService : Service() {
         crosshairView = null
         root?.let { runCatching { wm.removeView(it) } }
         root = null
+        isRunning = false
         gameModeOff(this)
         super.onDestroy()
+    }
+
+    private fun refreshCrosshairOverlay() {
+        crosshairView?.let { runCatching { wm.removeView(it) } }
+        crosshairView = null
+        buildCrosshair()
+    }
+
+    private fun updateOverlayCrosshair(transform: (CrosshairConfig) -> CrosshairConfig) {
+        val next = transform(PrimeStore.loadCrosshairConfig(this))
+        PrimeStore.saveCrosshairConfig(this, next)
+        refreshCrosshairOverlay()
+        updateToggleChipStates()
     }
 
     private fun buildCrosshair() {
         val ch = PrimeStore.loadCrosshairConfig(this)
         if (!ch.enabled) return
-        val sizePx = dp(ch.sizeDp * 2)
+        val sizePx = dp(ch.sizeDp * 2 + 16)
+        val alphaInt = ((ch.opacityPct.coerceIn(35, 100) / 100f) * 255f).roundToInt().coerceIn(80, 255)
+        val baseColor = runCatching { Color.parseColor(ch.colorHex) }.getOrDefault(Color.GREEN)
+        val fgColor = Color.argb(alphaInt, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+        val outlineColor = Color.argb((alphaInt * 0.85f).roundToInt().coerceIn(60, 220), 0, 0, 0)
+        val strokePx = dp(ch.thicknessDp).toFloat().coerceAtLeast(2f)
+
         val view = object : View(this) {
+            private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = outlineColor
+                strokeWidth = strokePx + dp(2).toFloat()
+                strokeCap = Paint.Cap.ROUND
+                style = Paint.Style.STROKE
+            }
+            private val outlineFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = outlineColor
+                style = Paint.Style.FILL
+            }
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = runCatching { Color.parseColor(ch.colorHex) }.getOrDefault(Color.GREEN)
-                strokeWidth = dp(2).toFloat()
+                color = fgColor
+                strokeWidth = strokePx
+                strokeCap = Paint.Cap.ROUND
                 style = Paint.Style.STROKE
             }
             private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = paint.color
+                color = fgColor
                 style = Paint.Style.FILL
             }
-            override fun onDraw(canvas: Canvas) {
-                super.onDraw(canvas)
+
+            private fun drawCrosshairPass(canvas: Canvas, strokeP: Paint, fillP: Paint, dotPad: Float) {
                 val cx = width / 2f
                 val cy = height / 2f
                 val r = dp(ch.sizeDp / 2).toFloat()
+                val gap = dp(ch.gapDp).toFloat()
                 when (ch.style) {
-                    0 -> canvas.drawCircle(cx, cy, dp(3).toFloat(), fillPaint)
+                    0 -> canvas.drawCircle(cx, cy, (dp(ch.thicknessDp + 1).toFloat()).coerceAtLeast(3f) + dotPad, fillP)
                     2 -> {
-                        canvas.drawCircle(cx, cy, r, paint)
-                        canvas.drawCircle(cx, cy, dp(2).toFloat(), fillPaint)
+                        canvas.drawCircle(cx, cy, r, strokeP)
+                        canvas.drawCircle(cx, cy, dp(2).toFloat() + dotPad, fillP)
+                    }
+                    3 -> {
+                        val d = r * 0.78f
+                        val g = gap * 0.78f
+                        canvas.drawLine(cx - d, cy - d, cx - g, cy - g, strokeP)
+                        canvas.drawLine(cx + g, cy + g, cx + d, cy + d, strokeP)
+                        canvas.drawLine(cx - d, cy + d, cx - g, cy + g, strokeP)
+                        canvas.drawLine(cx + g, cy - g, cx + d, cy - d, strokeP)
+                        canvas.drawCircle(cx, cy, dp(1).toFloat() + dotPad, fillP)
+                    }
+                    4 -> {
+                        canvas.drawLine(cx - r, cy, cx - gap, cy, strokeP)
+                        canvas.drawLine(cx + gap, cy, cx + r, cy, strokeP)
+                        canvas.drawLine(cx, cy + gap, cx, cy + r, strokeP)
+                        canvas.drawCircle(cx, cy, dp(1).toFloat() + dotPad, fillP)
                     }
                     else -> {
-                        val gap = dp(3).toFloat()
-                        canvas.drawLine(cx - r, cy, cx - gap, cy, paint)
-                        canvas.drawLine(cx + gap, cy, cx + r, cy, paint)
-                        canvas.drawLine(cx, cy - r, cx, cy - gap, paint)
-                        canvas.drawLine(cx, cy + gap, cx, cy + r, paint)
+                        canvas.drawLine(cx - r, cy, cx - gap, cy, strokeP)
+                        canvas.drawLine(cx + gap, cy, cx + r, cy, strokeP)
+                        canvas.drawLine(cx, cy - r, cx, cy - gap, strokeP)
+                        canvas.drawLine(cx, cy + gap, cx, cy + r, strokeP)
                     }
                 }
             }
-        }
-        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
+
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                if (ch.outlineEnabled) {
+                    drawCrosshairPass(canvas, outlinePaint, outlineFill, dp(1).toFloat())
+                }
+                drawCrosshairPass(canvas, paint, fillPaint, 0f)
+            }
         }
         val lp = WindowManager.LayoutParams(
             sizePx,
             sizePx,
-            overlayType,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.CENTER
+            x = ch.offsetX
+            y = ch.offsetY
         }
         runCatching {
             wm.addView(view, lp)
@@ -1373,10 +1696,8 @@ class OverlayService : Service() {
         val current = PrimeStore.loadCrosshairConfig(this)
         val next = current.copy(enabled = !current.enabled)
         PrimeStore.saveCrosshairConfig(this, next)
-        crosshairView?.let { runCatching { wm.removeView(it) } }
-        crosshairView = null
+        refreshCrosshairOverlay()
         if (next.enabled) {
-            buildCrosshair()
             appendOutput("Crosshair aktif.\n")
         } else {
             appendOutput("Crosshair mati.\n")
