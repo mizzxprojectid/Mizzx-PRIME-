@@ -201,7 +201,7 @@ fun LicenseScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Kode / Key lisensi") },
-                placeholder = { Text("MZX-XXXX-XXXX atau MZX1-...") },
+                placeholder = { Text("MZX-XXXX-XXXX") },
                 minLines = 1,
                 maxLines = 4,
                 textStyle = LocalTextStyle.current.copy(fontFamily = MonoFontFamily),
@@ -233,7 +233,7 @@ fun LicenseScreen(
                         if (isActivating) return@Button
                         scope.launch {
                             isActivating = true
-                            val result = manager.activateOnlineOrOffline(input)
+                            val result = manager.activateOnline(input)
                             isActivating = false
                             if (result.isValid) {
                                 Toast.makeText(context, "Lisensi aktif", Toast.LENGTH_SHORT).show()

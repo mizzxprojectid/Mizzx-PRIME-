@@ -2,21 +2,19 @@ package com.example.license
 
 import android.content.Context
 import android.provider.Settings
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
 import java.security.MessageDigest
 import java.util.UUID
 
 /**
- * Penyimpanan + pemeriksaan lisensi di perangkat.
- * Key SELALU diverifikasi ulang tanda tangannya setiap check(), jadi mengubah
- * isi SharedPreferences tidak bisa memalsukan lisensi.
+ * Penyimpanan + pemeriksaan lisensi online (MZX-XXXX-XXXX) berbasis Firestore + cache lokal.
  *
  * [state] selalu berisi hasil pemeriksaan terakhir; UI cukup mengamatinya, sehingga
  * aktivasi/penonaktifan dari layar mana pun langsung tercermin di LicenseGate.
@@ -39,10 +37,10 @@ class LicenseManager private constructor(context: Context) {
         check()
     }
 
-    /** Key tersimpan dalam bentuk ternormalisasi (tanpa tanda hubung). */
+    /** Key tersimpan dalam bentuk ternormalisasi MZX-XXXX-XXXX. */
     fun storedKey(): String? = prefs.getString(KEY_LICENSE, null)
 
-    /** Key tersimpan dalam bentuk tampilan MZX1-AAAAAA-..., atau null. */
+    /** Key tersimpan dalam bentuk tampilan MZX-XXXX-XXXX, atau null. */
     fun storedKeyDisplay(): String? = storedKey()?.let { LicenseVerifier.formatKey(it) }
 
     fun check(nowMs: Long = System.currentTimeMillis()): LicenseResult {
@@ -52,14 +50,16 @@ class LicenseManager private constructor(context: Context) {
             _state.value = missing
             return missing
         }
+        val shortCode = LicenseVerifier.normalizeShortKey(key)
+        if (shortCode == null) {
+            deactivate()
+            return _state.value
+        }
+
         val lastSeen = prefs.getLong(KEY_LAST_SEEN, 0L)
         val effective = if (nowMs + LicenseConfig.CLOCK_ROLLBACK_TOLERANCE_MS < lastSeen) lastSeen else nowMs
 
-        val result = if (LicenseVerifier.isShortKey(key)) {
-            verifyCachedOnlineKey(key, effective)
-        } else {
-            LicenseVerifier.verify(key, LicenseConfig.PUBLIC_KEY_HEX, deviceId, effective)
-        }
+        val result = verifyCachedOnlineKey(shortCode, effective)
         if (result.isValid && effective > lastSeen) {
             prefs.edit().putLong(KEY_LAST_SEEN, effective).apply()
         }
@@ -95,30 +95,10 @@ class LicenseManager private constructor(context: Context) {
         else -> LicenseTier.STANDARD
     }
 
-    /** Verifikasi key offline (MZX1-...) secara sinkron. */
-    fun activate(rawKey: String, nowMs: Long = System.currentTimeMillis()): LicenseResult {
-        val result = LicenseVerifier.verify(rawKey, LicenseConfig.PUBLIC_KEY_HEX, deviceId, nowMs)
-        if (result.isValid) {
-            prefs.edit()
-                .putString(KEY_LICENSE, LicenseVerifier.normalize(rawKey))
-                .putLong(KEY_LAST_SEEN, nowMs)
-                .remove(KEY_ONLINE_ACTIVE)
-                .remove(KEY_ONLINE_TIER)
-                .remove(KEY_ONLINE_EXPIRY_DAY)
-                .remove(KEY_ONLINE_DEVICE_BOUND)
-                .apply()
-            _state.value = result
-        }
-        return result
-    }
-
-    /**
-     * Aktivasi key: mendukung kode pendek online (MZX-XXXX-XXXX) lewat Firestore
-     * sekaligus tetap menerima key offline MZX1-... lama.
-     */
-    suspend fun activateOnlineOrOffline(rawKey: String, nowMs: Long = System.currentTimeMillis()): LicenseResult {
+    /** Aktivasi kode pendek online (MZX-XXXX-XXXX) lewat Firestore. */
+    suspend fun activateOnline(rawKey: String, nowMs: Long = System.currentTimeMillis()): LicenseResult {
         val shortCode = LicenseVerifier.normalizeShortKey(rawKey)
-            ?: return activate(rawKey, nowMs)
+            ?: return LicenseResult.Invalid(LicenseError.MALFORMED)
 
         return try {
             val db = Firebase.firestore
@@ -261,7 +241,6 @@ class LicenseManager private constructor(context: Context) {
     private fun computeDeviceId(): ByteArray {
         val androidId = Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID)
         val base = if (androidId.isNullOrBlank() || androidId == BROKEN_ANDROID_ID) {
-            // Fallback: ID acak yang disimpan (berubah jika data aplikasi dihapus).
             prefs.getString(KEY_FALLBACK_ID, null) ?: UUID.randomUUID().toString().also {
                 prefs.edit().putString(KEY_FALLBACK_ID, it).apply()
             }
