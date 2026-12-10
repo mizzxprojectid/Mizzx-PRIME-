@@ -23,7 +23,10 @@ enum class LicenseError(val message: String) {
     UNSUPPORTED_VERSION("Versi key tidak didukung. Perbarui aplikasi."),
     BAD_SIGNATURE("Key tidak valid."),
     WRONG_DEVICE("Key ini untuk perangkat lain."),
-    EXPIRED("Lisensi sudah kedaluwarsa.")
+    EXPIRED("Lisensi sudah kedaluwarsa."),
+    KEY_NOT_FOUND("Kode lisensi tidak ditemukan."),
+    KEY_REVOKED("Kode lisensi telah dinonaktifkan."),
+    NETWORK_ERROR("Gagal terhubung ke server. Periksa koneksi internet Anda.")
 }
 
 data class LicenseInfo(
@@ -121,8 +124,24 @@ object LicenseVerifier {
     }
 
     /** Bentuk tampilan key yang sudah dinormalisasi: MZX1-AAAAAA-BBBBBB-... */
+    private val SHORT_KEY_REGEX = Regex("^MZX-[A-Z0-9]{4}-[A-Z0-9]{4}$")
+
+    /**
+     * Mengubah input kode pendek (mis. "mzx 9f4k 2a7p" / "MZX9F4K2A7P") menjadi "MZX-9F4K-2A7P",
+     * atau null jika bukan format kode pendek online.
+     */
+    fun normalizeShortKey(raw: String): String? {
+        val cleaned = raw.trim().uppercase().replace(Regex("[^A-Z0-9]"), "")
+        if (cleaned.length != 11 || !cleaned.startsWith("MZX")) return null
+        val formatted = "MZX-${cleaned.substring(3, 7)}-${cleaned.substring(7, 11)}"
+        return if (SHORT_KEY_REGEX.matches(formatted)) formatted else null
+    }
+
+    fun isShortKey(raw: String): Boolean = normalizeShortKey(raw) != null
+
     fun formatKey(normalized: String): String =
-        PREFIX + "-" + normalized.removePrefix(PREFIX).chunked(6).joinToString("-")
+        normalizeShortKey(normalized)
+            ?: (PREFIX + "-" + normalized.removePrefix(PREFIX).chunked(6).joinToString("-"))
 
     /** Huruf besar, buang spasi, tab, newline, dan tanda hubung. */
     internal fun normalize(raw: String): String =

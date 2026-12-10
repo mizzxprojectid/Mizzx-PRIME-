@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +55,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.gamespace.GameTurboService
+import kotlinx.coroutines.launch
 import com.example.gamespace.OverlayService
 import com.example.overlay.FpsOverlayService
 import com.example.ui.theme.MonoFontFamily
@@ -78,6 +81,11 @@ fun LicenseGate(content: @Composable () -> Unit) {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Sinkronkan status key online (jika memakai MZX-XXXX-XXXX)
+    LaunchedEffect(Unit) {
+        manager.refreshOnlineIfNeeded()
     }
 
     // Lisensi dimatikan / kedaluwarsa: hentikan service yang masih berjalan di latar belakang.
@@ -112,6 +120,8 @@ fun LicenseScreen(
     val context = LocalContext.current
     var input by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf(initialError) }
+    var isActivating by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val deviceId = manager.deviceIdDisplay
 
     Surface(
@@ -190,10 +200,10 @@ fun LicenseScreen(
                     error = null
                 },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Key lisensi") },
-                placeholder = { Text("MZX1-...") },
-                minLines = 3,
-                maxLines = 6,
+                label = { Text("Kode / Key lisensi") },
+                placeholder = { Text("MZX-XXXX-XXXX atau MZX1-...") },
+                minLines = 1,
+                maxLines = 4,
                 textStyle = LocalTextStyle.current.copy(fontFamily = MonoFontFamily),
                 isError = error != null,
                 supportingText = { error?.let { Text(it.message) } }
@@ -220,17 +230,26 @@ fun LicenseScreen(
                 }
                 Button(
                     onClick = {
-                        val result = manager.activate(input)
-                        if (result.isValid) {
-                            Toast.makeText(context, "Lisensi aktif", Toast.LENGTH_SHORT).show()
-                        } else {
-                            error = (result as LicenseResult.Invalid).error
+                        if (isActivating) return@Button
+                        scope.launch {
+                            isActivating = true
+                            val result = manager.activateOnlineOrOffline(input)
+                            isActivating = false
+                            if (result.isValid) {
+                                Toast.makeText(context, "Lisensi aktif", Toast.LENGTH_SHORT).show()
+                            } else {
+                                error = (result as LicenseResult.Invalid).error
+                            }
                         }
                     },
-                    enabled = input.isNotBlank(),
+                    enabled = input.isNotBlank() && !isActivating,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Aktifkan")
+                    if (isActivating) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text("Aktifkan")
+                    }
                 }
             }
 
