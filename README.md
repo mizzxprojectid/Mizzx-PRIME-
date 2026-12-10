@@ -1,22 +1,59 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Mizzx PRIME+
 
-# PRIME GAME
+Aplikasi utilitas gaming Android non-root berbasis **Kotlin & Jetpack Compose** yang dirancang untuk manajemen shell, pemantauan performa FPS, eksekusi modul/skrip, dan optimasi game secara aman tanpa memerlukan akses root.
 
-This contains everything you need to run your app locally.
+---
 
-View your app in AI Studio: https://ai.studio/apps/ad0f83a9-3c2a-4051-9123-206ad6281dbb
+## Fitur Utama
 
-## Run Locally
+- **Wireless ADB & Shizuku Bridge** — Pairing dan koneksi shell langsung dari perangkat untuk menjalankan perintah sistem secara non-root.
+- **FPS Monitor & Floating HUD** — Pemantauan FPS real-time baik di dalam aplikasi maupun melalui overlay mengambang sistem.
+- **Modul & Skrip** — Menjalankan skrip shell kustom, auto-run, impor plugin, serta dukungan antarmuka WebUI plugin.
+- **Game Optimizer & Boost** — Profil optimasi per-game, pemantauan telemetri perangkat, benchmark, dan sistem backup konfigurasi.
+- **Sistem Lisensi 3-Tier (Ed25519)** — Verifikasi key offline terikat Device ID dengan dukungan tier **Free**, **Standard**, dan **Pro**.
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+---
 
+## Pembagian Tier Lisensi
 
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+| Tier | Akses Fitur |
+| :--- | :--- |
+| **Free** | Home (Koneksi ADB/Shizuku), Fitur Dasar, Shell Terminal, Profil & Pengaturan |
+| **Standard** | Semua fitur **Free** + akses penuh menu **Modul & Skrip** |
+| **Pro** | Akses penuh seluruh fitur (**Free** + **Standard** + **Game Optimizer & Boost**) |
+
+---
+
+## Spesifikasi Teknis
+
+- **Application ID**: `id.mizzxproject.prime`
+- **Bahasa & UI**: Kotlin, Jetpack Compose (Material 3), Navigation Compose
+- **SDK**: `minSdk 24` (Android 7.0) · `targetSdk 36`
+- **Arsitektur ABI**: `arm64-v8a`, `armeabi-v7a`
+
+---
+
+## Build Lokal
+
+1. Buka folder proyek di **Android Studio** atau gunakan terminal di root proyek.
+2. Untuk build debug atau menjalankan unit test di Windows menggunakan JBR bawaan Android Studio:
+
+```powershell
+"C:\Program Files\Android\Android Studio\jbr\bin\java.exe" -jar gradle\wrapper\gradle-wrapper.jar :app:assembleDebug
+"C:\Program Files\Android\Android Studio\jbr\bin\java.exe" -jar gradle\wrapper\gradle-wrapper.jar :app:testDebugUnitTest
+```
+
+3. Build rilis otomatis (`APK` & `AAB`) juga tersedia melalui workflow **GitHub Actions** di `.github/workflows/build.yml`.
+
+---
+
+## Komunitas & Tautan Resmi
+
+- **Saluran WhatsApp**: [Join Saluran WhatsApp](https://whatsapp.com/channel/0029VaZjYZn3wtbIU7qvdc26)
+- **TikTok**: [@mizzxproject.id](https://www.google.com/search?q=https://www.tiktok.com/%40mizzxproject.id%3Fis_from_webapp%3D1%26sender_device%3Dpc)
+- **Discord**: [Join Discord Server](https://www.google.com/search?q=https://discord.gg/t8V8JvFbu)
+- **Produk Digital**: [Lynk.id Mizzx](https://lynk.id/mizzxnextgen)
+
+---
+
+© **Mizzx Project**
