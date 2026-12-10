@@ -33,6 +33,7 @@ import com.example.data.PreferencesManager
 import com.example.data.WirelessPreferences
 import com.example.smartdpi.SmartDpiResolutionEngine
 import com.example.smartdpi.SmartSwitchProfile
+import com.example.tweak.TextureSessionProfile
 import com.example.overlay.FpsMetrics
 import com.example.overlay.FpsMonitor
 import com.example.overlay.FpsOverlayService
@@ -79,6 +80,7 @@ class GameTurboService : Service() {
     private var nonGameStreak = 0
     private var dndActivatedBySession = false
     private var smartSwitchActive = false
+    private var textureSessionPkg: String? = null
     private var statusBannerMessage: String? = null
 
     private var rootContainer: LinearLayout? = null
@@ -128,17 +130,20 @@ class GameTurboService : Service() {
         private var bridgeTuningHandler: (suspend (GamePerformanceProfile, String?, Boolean) -> Unit)? = null
         private var bridgeRamBoostHandler: (suspend () -> Unit)? = null
         private var bridgeSmartSwitchHandler: (suspend (SmartSwitchProfile, Boolean) -> Unit)? = null
+        private var bridgeTextureSessionHandler: (suspend (TextureSessionProfile, String, Boolean) -> Unit)? = null
 
         fun attachRuntimeHooks(
             monitorProvider: () -> FpsMonitor,
             tuningHandler: suspend (GamePerformanceProfile, String?, Boolean) -> Unit,
             ramBoostHandler: suspend () -> Unit,
-            smartSwitchHandler: (suspend (SmartSwitchProfile, Boolean) -> Unit)? = null
+            smartSwitchHandler: (suspend (SmartSwitchProfile, Boolean) -> Unit)? = null,
+            textureSessionHandler: (suspend (TextureSessionProfile, String, Boolean) -> Unit)? = null
         ) {
             sharedMonitorProvider = monitorProvider
             bridgeTuningHandler = tuningHandler
             bridgeRamBoostHandler = ramBoostHandler
             bridgeSmartSwitchHandler = smartSwitchHandler
+            bridgeTextureSessionHandler = textureSessionHandler
         }
 
         fun startMonitor(context: Context): Boolean {
@@ -208,6 +213,8 @@ class GameTurboService : Service() {
         jobs += serviceScope.launch {
             preferencesManager.preferences.collect { prefs ->
                 currentPrefs = prefs
+                // Pengguna mengubah/mematikan profil sesi saat game berjalan: sinkronkan segera.
+                activeGamePackage?.let { syncTextureSessionForGame(it) }
                 refreshUi()
             }
         }
@@ -273,7 +280,12 @@ class GameTurboService : Service() {
         }
 
         val gameLabel = withContext(Dispatchers.IO) {
-            gameSpaceManager.resolveTargetGameLabel(foregroundPkg, currentPrefs.pinnedGamePackages)
+            val extraTargets = currentPrefs.textureSession
+                .takeIf { it.enabled }?.packages.orEmpty()
+            gameSpaceManager.resolveTargetGameLabel(
+                foregroundPkg,
+                currentPrefs.pinnedGamePackages + extraTargets
+            )
         }
 
         if (gameLabel != null) {
@@ -299,6 +311,7 @@ class GameTurboService : Service() {
             gameSessionStartMs = System.currentTimeMillis()
         }
         syncSmartSwitchForGame(packageName)
+        syncTextureSessionForGame(packageName)
 
         if (isNewGame || fromExplicitLaunch) {
             val gameProfile = currentPrefs.gameGraphicsProfiles[packageName]?.performanceProfile
@@ -342,6 +355,7 @@ class GameTurboService : Service() {
         }
         if (wasActive) {
             releaseSmartSwitch()
+            releaseTextureSession()
             if (dndActivatedBySession && gameSpaceManager.hasDndPermission()) {
                 gameSpaceManager.setDoNotDisturb(false)
                 dndActivatedBySession = false
@@ -371,6 +385,35 @@ class GameTurboService : Service() {
             smartSwitchActive = false
             serviceScope.launch { runCatching { handler(profile, false) } }
         }
+    }
+
+    /**
+     * Sesi Tekstur / Mode Ringan: terapkan profil saat game target masuk layar, dan kembalikan ke
+     * nilai asli saat game ditutup atau pindah ke game lain.
+     */
+    private fun syncTextureSessionForGame(gamePackage: String) {
+        val handler = bridgeTextureSessionHandler ?: return
+        val profile = currentPrefs.textureSession
+        val shouldBeActive = profile.enabled && gamePackage in profile.packages
+        val current = textureSessionPkg
+        if (shouldBeActive && current != gamePackage) {
+            textureSessionPkg = gamePackage
+            serviceScope.launch {
+                if (current != null) runCatching { handler(profile, current, false) }
+                runCatching { handler(profile, gamePackage, true) }
+            }
+        } else if (!shouldBeActive && current != null) {
+            textureSessionPkg = null
+            serviceScope.launch { runCatching { handler(profile, current, false) } }
+        }
+    }
+
+    private fun releaseTextureSession() {
+        val current = textureSessionPkg ?: return
+        textureSessionPkg = null
+        val handler = bridgeTextureSessionHandler ?: return
+        val profile = currentPrefs.textureSession
+        serviceScope.launch { runCatching { handler(profile, current, false) } }
     }
 
     private fun releaseSmartSwitch() {
@@ -1184,6 +1227,15 @@ class GameTurboService : Service() {
             val profile = currentPrefs.smartSwitch
             if (handler != null) {
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { handler(profile, false) } }
+            }
+        }
+        textureSessionPkg?.let { pkg ->
+            // Service berhenti saat game masih aktif: jangan biarkan setelan tekstur tertinggal.
+            textureSessionPkg = null
+            val handler = bridgeTextureSessionHandler
+            val profile = currentPrefs.textureSession
+            if (handler != null) {
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { handler(profile, pkg, false) } }
             }
         }
         if (dndActivatedBySession && gameSpaceManager.hasDndPermission()) {

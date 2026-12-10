@@ -14,6 +14,7 @@ import com.example.optimizer.TouchBoostConfig
 import com.example.overlay.FpsSourceMode
 import com.example.smartdpi.SmartDpiResolutionEngine
 import com.example.smartdpi.SmartSwitchProfile
+import com.example.tweak.TextureSessionProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
@@ -93,7 +94,8 @@ data class WirelessPreferences(
     val smartSwitch: SmartSwitchProfile = SmartSwitchProfile(),
     val touchBoost: TouchBoostConfig = TouchBoostConfig(),
     val frozenPackages: Set<String> = emptySet(),
-    val gamingDnsPreset: GamingDnsPreset = GamingDnsPreset.AUTO
+    val gamingDnsPreset: GamingDnsPreset = GamingDnsPreset.AUTO,
+    val textureSession: TextureSessionProfile = TextureSessionProfile()
 )
 
 class PreferencesManager(private val context: Context) {
@@ -130,6 +132,7 @@ class PreferencesManager(private val context: Context) {
         val TOUCH_BOOST_LONG_PRESS_MS = intPreferencesKey("touch_boost_long_press_ms")
         val FROZEN_PACKAGES = stringSetPreferencesKey("frozen_packages")
         val GAMING_DNS_PRESET = stringPreferencesKey("gaming_dns_preset")
+        val TEXTURE_SESSION = stringPreferencesKey("texture_session_profile")
         val SYSTEM_PERFORMANCE_SCRIPTS_SEEDED =
             booleanPreferencesKey("system_performance_scripts_seeded_v1")
     }
@@ -160,6 +163,12 @@ class PreferencesManager(private val context: Context) {
                 graphicsProfilesJson.decodeFromString<Map<String, GameGraphicsSettings>>(encoded)
             }.getOrDefault(emptyMap())
         } ?: emptyMap()
+
+        val textureSession = prefs[Keys.TEXTURE_SESSION]?.let { encoded ->
+            runCatching {
+                graphicsProfilesJson.decodeFromString<TextureSessionProfile>(encoded)
+            }.getOrDefault(TextureSessionProfile())
+        } ?: TextureSessionProfile()
 
         WirelessPreferences(
             darkTheme = prefs[Keys.DARK_THEME] ?: true,
@@ -197,7 +206,8 @@ class PreferencesManager(private val context: Context) {
                 longPressTimeoutMs = (prefs[Keys.TOUCH_BOOST_LONG_PRESS_MS] ?: 200).coerceIn(150, 500)
             ),
             frozenPackages = prefs[Keys.FROZEN_PACKAGES] ?: emptySet(),
-            gamingDnsPreset = dnsPreset
+            gamingDnsPreset = dnsPreset,
+            textureSession = textureSession
         )
     }
 
@@ -327,6 +337,12 @@ class PreferencesManager(private val context: Context) {
     suspend fun setFrozenPackages(packages: Set<String>) {
         context.shellBridgeDataStore.edit {
             it[Keys.FROZEN_PACKAGES] = packages
+        }
+    }
+
+    suspend fun setTextureSession(profile: TextureSessionProfile) {
+        context.shellBridgeDataStore.edit {
+            it[Keys.TEXTURE_SESSION] = graphicsProfilesJson.encodeToString(profile)
         }
     }
 

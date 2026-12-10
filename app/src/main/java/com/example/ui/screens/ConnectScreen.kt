@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +80,9 @@ import com.example.adb.AdbConnectionState
 import com.example.gamespace.AdsManager
 import com.example.gamespace.EnergyManager
 import com.example.gamespace.MAXE
+import com.example.license.LicenseManager
+import com.example.license.LicenseResult
+import com.example.license.LicenseTier
 import com.example.prime.PrimeIntroActivity
 import com.example.prime.PrimeSwitch
 import com.example.prime.SoundFx
@@ -265,11 +269,19 @@ fun ConnectScreen(
                             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                         }
 
+                        val licenseState by remember(context) { LicenseManager.get(context) }.state.collectAsStateWithLifecycle()
+                        val activeTier = (licenseState as? LicenseResult.Valid)?.info?.tier
+                        val isUnlimitedEnergy = activeTier?.allows(LicenseTier.STANDARD) == true
+
                         PrimeSwitch(
-                            label = if (energy.e >= 1) "Launch Engine (-1 ⚡)" else "Energi Habis",
-                            enabled = energy.e >= 1,
+                            label = when {
+                                isUnlimitedEnergy -> "Launch Engine (Unlimited ⚡)"
+                                energy.e >= 1 -> "Launch Engine (-1 ⚡)"
+                                else -> "Energi Habis"
+                            },
+                            enabled = isUnlimitedEnergy || energy.e >= 1,
                             onActivated = {
-                                if (energy.spend()) {
+                                if (isUnlimitedEnergy || energy.spend()) {
                                     adStatusMsg = null
                                     context.startActivity(
                                         Intent(context, PrimeIntroActivity::class.java),
@@ -281,6 +293,15 @@ fun ConnectScreen(
                             }
                         )
 
+                        if (isUnlimitedEnergy) {
+                            Text(
+                                text = "Energi Unlimited • Paket ${activeTier?.label ?: "Pro"}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = MonoFontFamily
+                                ),
+                                color = ApexEmerald
+                            )
+                        } else {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -372,6 +393,7 @@ fun ConnectScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
                         }
                     }
                 }

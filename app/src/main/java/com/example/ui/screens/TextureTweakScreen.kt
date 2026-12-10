@@ -31,11 +31,13 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
@@ -44,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +54,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,11 +74,16 @@ import com.example.tweak.LightModeScale
 import com.example.tweak.SupportStatus
 import com.example.tweak.TextureCompatibilityChecker
 import com.example.tweak.TextureLevel
+import com.example.tweak.TextureSessionProfile
 import com.example.tweak.TextureTarget
 import com.example.tweak.TextureTweakManager
+import com.example.tweak.TextureVerifyResult
+import com.example.tweak.TextureVerifier
+import com.example.tweak.VerifyState
 import com.example.ui.theme.PrimeBadge
 import com.example.ui.theme.PrimeCard
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 // ─────────────────────────────────────────────────────────────
 // Kartu menu di layar Feature
@@ -153,6 +162,10 @@ fun TextureTweakScreen(
     targetPackageName: String,
     onBack: () -> Unit,
     availableTargets: List<TextureTarget> = emptyList(),
+    sessionProfile: TextureSessionProfile = TextureSessionProfile(),
+    onSessionProfileChange: (TextureSessionProfile) -> Unit = {},
+    gameTurboActive: Boolean = false,
+    isExecuting: Boolean = false,
     executeShellAndGetOutput: suspend (String) -> String = { "" },
     onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit
 ) {
@@ -178,19 +191,34 @@ fun TextureTweakScreen(
         if (base.none { it.packageName == targetPackageName }) {
             base.add(0, TextureTarget(targetPackageName, targetGameName))
         }
-        // Game Free Fire ditaruh paling depan agar mudah dipilih
-        base.sortedBy { if (it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES) 0 else 1 }
+        // Free Fire paling depan, lalu game dikenal, lalu aplikasi lain (belum teruji)
+        base.sortedWith(
+            compareBy(
+                { if (it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES) 0 else if (it.isKnownGame) 1 else 2 },
+                { it.appName.lowercase() }
+            )
+        )
     }
     val hasBothFreeFire = TextureTweakManager.FREE_FIRE_PACKAGES.all { ff ->
         targetOptions.any { it.packageName == ff }
     }
     var selectedPackages by remember { mutableStateOf(listOf(targetPackageName)) }
-    val selectedGameLabel = if (selectedPackages.size > 1) {
-        "Free Fire + Free Fire MAX"
-    } else {
-        targetOptions.firstOrNull { it.packageName == selectedPackages.first() }?.appName
+    val selectedGameLabel = when {
+        selectedPackages.size > 1 &&
+            selectedPackages.toSet() == TextureTweakManager.FREE_FIRE_PACKAGES.toSet() ->
+            "Free Fire + Free Fire MAX"
+        selectedPackages.size > 1 -> "${selectedPackages.size} aplikasi dipilih"
+        else -> targetOptions.firstOrNull { it.packageName == selectedPackages.first() }?.appName
             ?: targetGameName
     }
+    // Chip cepat = game dikenal + aplikasi lain yang sedang dipilih lewat pencarian
+    val chipTargets = targetOptions.filter { it.isKnownGame || it.packageName in selectedPackages }
+    val unverifiedSelected = targetOptions.filter { !it.isKnownGame && it.packageName in selectedPackages }
+    var showAllApps by remember { mutableStateOf(false) }
+    var appQuery by remember { mutableStateOf("") }
+    var verifyResult by remember { mutableStateOf<TextureVerifyResult?>(null) }
+    var isVerifying by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     // State Mode Ringan
     var selectedScale by remember { mutableStateOf(LightModeScale.HEMAT) }
@@ -213,6 +241,22 @@ fun TextureTweakScreen(
 
     val levels = TextureLevel.entries
     val currentLevel = levels[sliderIndex.roundToInt().coerceIn(0, levels.lastIndex)]
+
+    // Profil dari pengaturan di layar saat ini (sama persis dengan yang dikirim tombol Simpan)
+    val useTextureNow = canUseTexture && selectedTab == 0
+    fun buildSessionProfile(enabled: Boolean): TextureSessionProfile {
+        val on = enableForTargetGame
+        val level = if (on) currentLevel else TextureLevel.ASLI
+        return TextureSessionProfile(
+            enabled = enabled,
+            packages = selectedPackages.toSet(),
+            textureEnabled = useTextureNow,
+            lodBias = if (useTextureNow) level.lodBias else 0f,
+            sharpPixel = useTextureNow && on && sharpPixel,
+            hardMipBoundary = useTextureNow && on && hardMipBoundary,
+            renderScale = if (on) selectedScale.scaleFactor else 1f
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -509,7 +553,7 @@ fun TextureTweakScreen(
                                 onClick = { selectedPackages = TextureTweakManager.FREE_FIRE_PACKAGES }
                             )
                         }
-                        targetOptions.forEach { option ->
+                        chipTargets.forEach { option ->
                             TargetChip(
                                 label = option.appName,
                                 selected = selectedPackages.size == 1 &&
@@ -517,6 +561,68 @@ fun TextureTweakScreen(
                                 onClick = { selectedPackages = listOf(option.packageName) }
                             )
                         }
+                    }
+
+                    TextButton(onClick = { showAllApps = !showAllApps }) {
+                        Text(
+                            if (showAllApps) "Sembunyikan daftar aplikasi" else "Cari game / aplikasi lain…",
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (showAllApps) {
+                        OutlinedTextField(
+                            value = appQuery,
+                            onValueChange = { appQuery = it },
+                            singleLine = true,
+                            label = { Text("Nama atau package") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val query = appQuery.trim()
+                        val filtered = remember(targetOptions, query) {
+                            targetOptions
+                                .filter {
+                                    query.isEmpty() ||
+                                        it.appName.contains(query, ignoreCase = true) ||
+                                        it.packageName.contains(query, ignoreCase = true)
+                                }
+                                .sortedBy { it.appName.lowercase() }
+                        }
+                        filtered.take(25).forEach { app ->
+                            AppPickRow(
+                                app = app,
+                                checked = app.packageName in selectedPackages,
+                                onToggle = {
+                                    selectedPackages = if (app.packageName in selectedPackages) {
+                                        // Minimal satu aplikasi harus tetap terpilih
+                                        if (selectedPackages.size > 1) selectedPackages - app.packageName
+                                        else selectedPackages
+                                    } else {
+                                        selectedPackages + app.packageName
+                                    }
+                                }
+                            )
+                        }
+                        if (filtered.isEmpty()) {
+                            Text(
+                                "Tidak ada aplikasi yang cocok.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        } else if (filtered.size > 25) {
+                            Text(
+                                "Menampilkan 25 dari ${filtered.size}. Ketik untuk mempersempit.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (unverifiedSelected.isNotEmpty()) {
+                        Text(
+                            "Belum teruji: ${unverifiedSelected.joinToString { it.appName }}. " +
+                                "Efeknya bisa berbeda atau tidak terlihat; cek langsung di dalam game.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.tertiary
+                        )
                     }
 
                     HorizontalDivider(color = cs.outline.copy(alpha = 0.35f))
@@ -546,6 +652,143 @@ fun TextureTweakScreen(
                                 checkedTrackColor = cs.primary,
                                 checkedThumbColor = cs.onPrimary
                             )
+                        )
+                    }
+                }
+            }
+
+            // ── Otomatis per sesi ──
+            PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.tertiary) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SectionLabel("Otomatis per sesi")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Pasang saat game dibuka, kembalikan saat ditutup",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = cs.onSurface
+                            )
+                            Text(
+                                if (sessionProfile.enabled) {
+                                    "Aktif untuk " + sessionProfile.packages.joinToString { pkg ->
+                                        targetOptions.firstOrNull { it.packageName == pkg }?.appName ?: pkg
+                                    }
+                                } else {
+                                    "Mati. Setelan tidak tertinggal di aplikasi lain."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = sessionProfile.enabled,
+                            enabled = isCurrentTabAllowed,
+                            onCheckedChange = { checked ->
+                                onSessionProfileChange(
+                                    if (checked) buildSessionProfile(true)
+                                    else sessionProfile.copy(enabled = false)
+                                )
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = cs.primary,
+                                checkedThumbColor = cs.onPrimary
+                            )
+                        )
+                    }
+                    if (sessionProfile.enabled && !gameTurboActive) {
+                        Text(
+                            "Game Turbo belum aktif, jadi game tidak terdeteksi otomatis. " +
+                                "Aktifkan izin tampil di atas aplikasi lain lalu nyalakan Game Turbo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.error
+                        )
+                    }
+                    Text(
+                        "Dibuka lewat Game Space: setelan terpasang sebelum game mulai. " +
+                            "Dibuka dari luar aplikasi: terpasang setelah game terdeteksi, " +
+                            "jadi sebagian game perlu ditutup lalu dibuka sekali lagi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+            }
+
+            // ── Periksa hasil ──
+            PrimeCard(modifier = Modifier.fillMaxWidth(), accent = cs.primary) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SectionLabel("Periksa hasil")
+                    Text(
+                        "Membaca balik nilai di sistem untuk $selectedGameLabel dan membandingkannya dengan pengaturan di layar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                isVerifying = true
+                                val expected = buildSessionProfile(true)
+                                verifyResult = TextureVerifier.verify(
+                                    packages = selectedPackages,
+                                    textureEnabled = expected.textureEnabled,
+                                    lodBias = expected.lodBias,
+                                    renderScale = expected.renderScale,
+                                    expectActive = enableForTargetGame && expected.isNonDefault,
+                                    runShell = executeShellAndGetOutput
+                                )
+                                isVerifying = false
+                            }
+                        },
+                        enabled = !isVerifying && !isExecuting,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, cs.outline)
+                    ) {
+                        Text(
+                            if (isVerifying) "Memeriksa…" else if (isExecuting) "Menunggu perintah selesai…" else "Periksa sekarang",
+                            color = cs.onSurface,
+                            fontSize = 13.sp,
+                            maxLines = 1
+                        )
+                    }
+                    verifyResult?.let { res ->
+                        res.lines.forEach { line ->
+                            val mark = when (line.state) {
+                                VerifyState.OK -> "✔"
+                                VerifyState.MISMATCH -> "✖"
+                                VerifyState.UNKNOWN -> "?"
+                            }
+                            val color = when (line.state) {
+                                VerifyState.OK -> cs.primary
+                                VerifyState.MISMATCH -> cs.error
+                                VerifyState.UNKNOWN -> cs.onSurfaceVariant
+                            }
+                            Text(
+                                "$mark ${line.label}: ${line.detail}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = color
+                            )
+                        }
+                        Text(
+                            when {
+                                res.hasMismatch ->
+                                    "Ada nilai yang tidak sesuai. Tekan Simpan lalu periksa lagi. " +
+                                        "Bila tetap berbeda, ROM mungkin memblokir perintah ini."
+                                res.allOk ->
+                                    "Nilai terpasang di sistem. Efek visualnya tetap perlu dilihat langsung di game."
+                                else ->
+                                    "Sebagian nilai tidak bisa dibaca di ROM ini, jadi tidak dapat dipastikan."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
                         )
                     }
                 }
@@ -629,6 +872,7 @@ fun TextureTweakScreen(
                             )
                         }
                         onExecuteShellCommands(cmds, true)
+                        if (sessionProfile.enabled) onSessionProfileChange(buildSessionProfile(true))
                     },
                     enabled = isCurrentTabAllowed,
                     modifier = Modifier
@@ -662,6 +906,49 @@ private fun SectionLabel(text: String) {
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+}
+
+@Composable
+private fun AppPickRow(
+    app: TextureTarget,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onToggle)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                app.appName,
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                app.packageName,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (!app.isKnownGame) {
+            Text(
+                "Belum teruji",
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.tertiary
+            )
+        }
+    }
 }
 
 @Composable

@@ -47,6 +47,8 @@ import com.example.gamespace.GameTurboService
 import com.example.gamespace.InstalledGameApp
 import com.example.smartdpi.SmartDpiResolutionEngine
 import com.example.smartdpi.SmartSwitchProfile
+import com.example.tweak.TextureSessionProfile
+import com.example.tweak.TextureTweakManager
 import com.example.optimizer.GamingDnsPreset
 import com.example.optimizer.TouchBoostConfig
 import com.example.optimizer.engine.GameOptimizerEngine
@@ -368,7 +370,8 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 }
             },
-            smartSwitchHandler = { profile, isOpen -> handleSmartSwitch(profile, isOpen) }
+            smartSwitchHandler = { profile, isOpen -> handleSmartSwitch(profile, isOpen) },
+            textureSessionHandler = { profile, pkg, isOpen -> handleTextureSession(profile, pkg, isOpen) }
         )
         fpsMonitor.start()
         viewModelScope.launch {
@@ -1071,11 +1074,21 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             applyGameTuningIfBridgeReady(enableGameMode = true, targetPackage = game.packageName)
+            // Terapkan profil tekstur SEBELUM game dibuka: banyak game hanya membaca setelan ini saat
+            // proses dimulai, jadi lewat jalur ini efeknya sudah aktif sejak sesi pertama.
+            val textureProfile = prefs.textureSession
+            val usesTextureSession = textureProfile.enabled && game.packageName in textureProfile.packages
+            if (usesTextureSession) {
+                handleTextureSession(textureProfile, game.packageName, true)
+            }
             if (Settings.canDrawOverlays(context)) {
                 preferencesManager.setGameTurboMonitorEnabled(true)
                 GameTurboService.notifyGameLaunched(context, game.packageName, game.appName)
             }
             val launched = gameSpaceManager.launchApp(game.packageName)
+            if (!launched && usesTextureSession) {
+                handleTextureSession(textureProfile, game.packageName, false)
+            }
             if (launched) {
                 _snackbarEvents.tryEmit("Meluncurkan ${game.appName} dengan Game Turbo Panel")
             } else {
@@ -1554,6 +1567,71 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setSmartSwitchProfile(profile: SmartSwitchProfile) {
         viewModelScope.launch { preferencesManager.setSmartSwitchProfile(profile) }
+    }
+
+    private val textureSessionMutex = Mutex()
+    private var textureSessionActivePkg: String? = null
+    private var textureSessionActiveProfile: TextureSessionProfile? = null
+
+    fun setTextureSession(profile: TextureSessionProfile) {
+        viewModelScope.launch {
+            preferencesManager.setTextureSession(profile)
+            if (!profile.enabled) {
+                // Dimatikan oleh pengguna: kembalikan game yang sedang memakai profil sesi.
+                textureSessionActivePkg?.let { handleTextureSession(profile, it, false) }
+            }
+        }
+    }
+
+    /**
+     * Dipanggil GameTurboService (dan launchGameInSpace sebelum game dibuka).
+     * isOpen=true: terapkan profil; isOpen=false: kembalikan ke nilai asli. Idempoten.
+     */
+    private suspend fun handleTextureSession(profile: TextureSessionProfile, packageName: String, isOpen: Boolean) {
+        textureSessionMutex.withLock {
+            val bridgeReady = (connectionState.value is AdbConnectionState.Connected) ||
+                shizukuStatus.value.isReady
+            if (!bridgeReady) return
+
+            if (isOpen) {
+                if (textureSessionActivePkg == packageName) return
+                val prevPkg = textureSessionActivePkg
+                val prevProfile = textureSessionActiveProfile
+                if (prevPkg != null && prevProfile != null) {
+                    runTextureSessionCommands(
+                        TextureTweakManager.buildSessionResetCommands(prevProfile, prevPkg),
+                        "Kembalikan $prevPkg"
+                    )
+                }
+                // Dicatat sebelum menjalankan perintah agar reset tetap jalan walau sebagian perintah gagal.
+                textureSessionActivePkg = packageName
+                textureSessionActiveProfile = profile
+                runTextureSessionCommands(
+                    TextureTweakManager.buildSessionApplyCommands(profile, packageName),
+                    "Terapkan $packageName"
+                )
+            } else {
+                val active = textureSessionActivePkg ?: return
+                if (active != packageName) return
+                val activeProfile = textureSessionActiveProfile ?: profile
+                textureSessionActivePkg = null
+                textureSessionActiveProfile = null
+                runTextureSessionCommands(
+                    TextureTweakManager.buildSessionResetCommands(activeProfile, active),
+                    "Kembalikan $active"
+                )
+            }
+        }
+    }
+
+    private suspend fun runTextureSessionCommands(commands: List<String>, label: String) {
+        for (cmd in commands) {
+            val (exitCode, _) = executeSingleCommandString(cmd)
+            appendTerminalLine(
+                "[Sesi Tekstur] $label: $cmd (exit=$exitCode)",
+                if (exitCode == 0) TerminalLine.Kind.INFO else TerminalLine.Kind.STDERR
+            )
+        }
     }
 
     /** Dipanggil GameTurboService: isOpen=true saat game target dibuka, false saat ditinggalkan. */

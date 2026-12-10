@@ -104,6 +104,9 @@ import com.example.adb.AdbConnectionState
 import com.example.ui.ShellBridgeViewModel
 import com.example.data.GamePerformanceProfile
 import com.example.ffsensi.ui.SensiCalibratorDialog
+import com.example.license.LicenseManager
+import com.example.license.LicenseResult
+import com.example.license.LicenseTier
 import com.example.ui.theme.ApexEmerald
 import com.example.ui.theme.ApexEmeraldBright
 import com.example.ui.theme.ApexEmeraldDeep
@@ -438,9 +441,15 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
         ?.let { rec -> games?.firstOrNull { it.pkg == rec.pkg } }
 
     Box(Modifier.fillMaxSize()) {
+        val licenseState by remember(activity) { LicenseManager.get(activity) }.state.collectAsStateWithLifecycle()
+        val activeTier = (licenseState as? LicenseResult.Valid)?.info?.tier
+        val isUnlimitedEnergy = activeTier?.allows(LicenseTier.STANDARD) == true
+
         when (currentScreen) {
             "home" -> HomeScreen(
                 energy = energy,
+                isUnlimitedEnergy = isUnlimitedEnergy,
+                tierLabel = activeTier?.label ?: "Free",
                 onLaunch = { currentScreen = "launch" },
                 onWatchAd = {
                     activity.ads.show(
@@ -521,6 +530,8 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
 @Composable
 fun HomeScreen(
     energy: EnergyManager,
+    isUnlimitedEnergy: Boolean = false,
+    tierLabel: String = "Free",
     onLaunch: () -> Unit,
     onWatchAd: () -> Unit,
     onBackToMain: () -> Unit
@@ -590,7 +601,7 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Filled.Bolt, contentDescription = null, tint = ApexEmerald, modifier = Modifier.size(13.dp))
                             Text(
-                                text = "${energy.e}/$MAXE",
+                                text = if (isUnlimitedEnergy) "Unlimited" else "${energy.e}/$MAXE",
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
@@ -607,8 +618,8 @@ fun HomeScreen(
 
                 // Tombol Launch Engine Utama di atas
                 Button(
-                    enabled = energy.e >= 1,
-                    onClick = { if (energy.spend()) onLaunch() },
+                    enabled = isUnlimitedEnergy || energy.e >= 1,
+                    onClick = { if (isUnlimitedEnergy || energy.spend()) onLaunch() },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ApexEmerald,
@@ -620,12 +631,20 @@ fun HomeScreen(
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (energy.e >= 1) "Launch GAME PRIME" else "Energi Habis", fontWeight = FontWeight.Bold)
+                    Text(if (isUnlimitedEnergy || energy.e >= 1) "Launch GAME PRIME" else "Energi Habis", fontWeight = FontWeight.Bold)
                 }
 
                 HorizontalDivider(color = ApexEmerald.copy(alpha =.2f), thickness = 0.75.dp)
 
                 // Tampilan Energi dan Batere Stamina di bawah Launch Engine
+                if (isUnlimitedEnergy) {
+                    Text(
+                        text = "Energi Unlimited • Aktif untuk paket $tierLabel",
+                        fontFamily = MonoFontFamily,
+                        color = ApexEmerald,
+                        fontSize = 12.sp
+                    )
+                } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         repeat(MAXE) { i ->
@@ -672,6 +691,7 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -803,6 +823,7 @@ fun GameSpaceDashboard(
     val vmInstalledApps by shellViewModel.installedApps.collectAsStateWithLifecycle()
     val vmIsBoostingRam by shellViewModel.isBoostingRam.collectAsStateWithLifecycle()
     val vmPreferences by shellViewModel.preferences.collectAsStateWithLifecycle()
+    val vmIsExecuting by shellViewModel.isExecuting.collectAsStateWithLifecycle()
     val vmConnectionState by shellViewModel.connectionState.collectAsStateWithLifecycle()
     val vmShizukuStatus by shellViewModel.shizukuStatus.collectAsStateWithLifecycle()
     val vmFfInstalledGames by shellViewModel.ffInstalledGames.collectAsStateWithLifecycle()
@@ -991,6 +1012,8 @@ fun GameSpaceDashboard(
                             onTouchBoostConfigChange = shellViewModel::setTouchBoostConfig,
                             onFrozenPackagesChange = shellViewModel::setFrozenPackages,
                             onGamingDnsPresetChange = shellViewModel::setGamingDnsPreset,
+                            isExecuting = vmIsExecuting,
+                            onTextureSessionChange = shellViewModel::setTextureSession,
                             ffInstalledGames = vmFfInstalledGames,
                             sensiPreset = vmSensiPreset,
                             sensiTargetPackage = vmSensiTargetPackage,

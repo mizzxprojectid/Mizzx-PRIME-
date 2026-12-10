@@ -1,7 +1,12 @@
 package com.example.tweak
 
 /** Game yang bisa dijadikan target tweak tekstur / Mode Ringan. */
-data class TextureTarget(val packageName: String, val appName: String)
+data class TextureTarget(
+    val packageName: String,
+    val appName: String,
+    /** false = aplikasi bukan game yang dikenal / belum teruji; UI memberi label "Belum teruji". */
+    val isKnownGame: Boolean = true
+)
 
 enum class TextureLevel(
     val label: String,
@@ -31,6 +36,39 @@ object TextureTweakManager {
         "com.dts.freefiremax"   // Free Fire MAX
     )
 
+    private val PACKAGE_NAME_REGEX = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*$")
+
+    /**
+     * Nama package disisipkan ke perintah shell, jadi hanya format package Android yang valid
+     * yang diizinkan (mencegah karakter shell seperti ; | $ ` masuk ke perintah).
+     */
+    fun sanitizePackages(packageNames: List<String>): List<String> =
+        packageNames.map { it.trim() }
+            .filter { it.isNotEmpty() && PACKAGE_NAME_REGEX.matches(it) }
+            .distinct()
+
+    /** Perintah untuk menerapkan [profile] pada satu game selama sesi bermain. */
+    fun buildSessionApplyCommands(profile: TextureSessionProfile, packageName: String): List<String> =
+        if (profile.textureEnabled) {
+            buildTextureCommands(
+                packageNames = listOf(packageName),
+                lodBias = profile.lodBias,
+                sharpPixel = profile.sharpPixel,
+                hardMipBoundary = profile.hardMipBoundary,
+                renderScale = profile.renderScale
+            )
+        } else {
+            buildLightModeCommands(listOf(packageName), profile.renderScale)
+        }
+
+    /** Perintah untuk mengembalikan satu game ke nilai asli setelah sesi bermain selesai. */
+    fun buildSessionResetCommands(profile: TextureSessionProfile, packageName: String): List<String> =
+        if (profile.textureEnabled) {
+            buildTextureCommands(listOf(packageName), 0f, false, false, 1.0f)
+        } else {
+            buildLightModeCommands(listOf(packageName), 1.0f)
+        }
+
     /** Kompatibel dengan pemanggil lama: satu package. */
     fun buildTextureCommands(
         packageName: String,
@@ -54,7 +92,7 @@ object TextureTweakManager {
         hardMipBoundary: Boolean,
         renderScale: Float = 1.0f
     ): List<String> {
-        val pkgs = packageNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val pkgs = sanitizePackages(packageNames)
         if (pkgs.isEmpty()) return emptyList()
 
         val cmds = mutableListOf<String>()
@@ -108,7 +146,7 @@ object TextureTweakManager {
 
     /** Perintah Mode Ringan (downscale resolusi) untuk satu atau beberapa package. */
     fun buildLightModeCommands(packageNames: List<String>, renderScale: Float): List<String> {
-        val pkgs = packageNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val pkgs = sanitizePackages(packageNames)
         return pkgs.flatMap { pkg ->
             if (renderScale < 1.0f) {
                 listOf(

@@ -63,6 +63,7 @@ import com.example.ffsensi.model.SensitivityRecommendation
 import com.example.optimizer.GamingDnsPreset
 import com.example.optimizer.TouchBoostConfig
 import com.example.smartdpi.SmartSwitchProfile
+import com.example.tweak.TextureSessionProfile
 import com.example.tweak.TextureTarget
 import com.example.tweak.TextureTweakManager
 import com.example.ui.components.BackgroundAppFreezerSection
@@ -991,6 +992,8 @@ fun ProToolsTabContent(
     onTouchBoostConfigChange: (TouchBoostConfig) -> Unit = {},
     onFrozenPackagesChange: (Set<String>) -> Unit = {},
     onGamingDnsPresetChange: (GamingDnsPreset) -> Unit = {},
+    isExecuting: Boolean = false,
+    onTextureSessionChange: (TextureSessionProfile) -> Unit = {},
     ffInstalledGames: List<FreeFireApp> = emptyList(),
     sensiPreset: SensiProfilePreset = SensiProfilePreset.SEIMBANG,
     sensiTargetPackage: String = FreeFirePackages.FREE_FIRE,
@@ -1006,6 +1009,7 @@ fun ProToolsTabContent(
     onCleanFreeFireCache: () -> Unit = {}
 ) {
     var showTextureMenu by rememberSaveable { mutableStateOf(false) }
+    val selfPackage = LocalContext.current.packageName
     val activeGame = games.orEmpty().firstOrNull { it.pkg == lastPlayed?.pkg } ?: games.orEmpty().firstOrNull()
 
     if (showTextureMenu) {
@@ -1013,13 +1017,25 @@ fun ProToolsTabContent(
         TextureTweakScreen(
             targetGameName = activeGame?.name ?: "Game Target",
             targetPackageName = activeGame?.pkg ?: "com.mobile.legends",
+            // Semua aplikasi terpasang bisa dipilih; yang bukan game dikenal diberi label "Belum teruji".
             availableTargets = installedApps
-                .filter { it.isDetectedGame || it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES }
-                .map { TextureTarget(it.packageName, it.appName) },
+                .filter { it.packageName != selfPackage }
+                .map {
+                    TextureTarget(
+                        packageName = it.packageName,
+                        appName = it.appName,
+                        isKnownGame = it.isDetectedGame ||
+                            it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES
+                    )
+                },
+            sessionProfile = preferences.textureSession,
+            onSessionProfileChange = onTextureSessionChange,
+            gameTurboActive = preferences.gameTurboMonitorEnabled,
+            isExecuting = isExecuting,
             onBack = { showTextureMenu = false },
+            // Layar tetap terbuka setelah Simpan agar hasilnya bisa langsung diperiksa.
             onExecuteShellCommands = { commands, restartGame ->
                 onExecuteShellCommands(commands, restartGame)
-                showTextureMenu = false
             },
             executeShellAndGetOutput = onRunSingleShellCommand
         )
