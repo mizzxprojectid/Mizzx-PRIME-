@@ -39,6 +39,9 @@ import android.widget.Toast
 import androidx.core.app.ServiceCompat
 import com.example.adb.ShellStreamEvent
 import com.example.data.GamePerformanceProfile
+import com.example.license.LicenseManager
+import com.example.license.LicenseResult
+import com.example.license.LicenseTier
 import com.example.overlay.FpsMetrics
 import com.example.overlay.FpsMonitor
 import kotlinx.coroutines.CancellationException
@@ -1044,7 +1047,24 @@ class OverlayService : Service() {
         wm.addView(rootView, lp)
     }
 
+    private fun hasTier(required: LicenseTier): Boolean {
+        val res = LicenseManager.get(this).state.value
+        val tier = (res as? LicenseResult.Valid)?.info?.tier ?: return false
+        return tier.code >= required.code
+    }
+
     private fun toggleSideMenu(menu: String) {
+        val required = when (menu) {
+            "dpi", "crosshair" -> LicenseTier.STANDARD
+            "hyper", "art", "freeze", "touch", "hz", "dns", "anim" -> LicenseTier.PRO
+            else -> null
+        }
+        if (required != null && !hasTier(required)) {
+            val msg = "Khusus Key ${required.label}. Upgrade lisensi untuk membuka menu ini."
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            appendOutput("$msg\n")
+            return
+        }
         if (activeSideMenu == menu) {
             closeSideMenu()
             return

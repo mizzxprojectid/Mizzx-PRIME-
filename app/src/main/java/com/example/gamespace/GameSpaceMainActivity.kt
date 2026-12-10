@@ -142,6 +142,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
 const val MAXE = 10
+const val REFILL_COOLDOWN_MS = 60_000L
 
 // true  = setelah saklar MODE PRIME + intro, langsung masuk dashboard (tanpa layar Home/Launch kedua).
 // false = tampilkan lagi layar Home + energi/iklan + animasi Launch seperti semula.
@@ -150,9 +151,18 @@ const val SKIP_HOME_SCREEN = true
 class EnergyManager(ctx: Context) {
     private val p = ctx.getSharedPreferences("gs1", 0)
     var e by mutableIntStateOf(p.getInt("e", MAXE).coerceIn(0, MAXE)); private set
+    var cooldownSec by mutableIntStateOf(calcCooldownSec()); private set
+
+    private fun calcCooldownSec(): Int {
+        val last = p.getLong("last_refill_ms", 0L)
+        if (last <= 0L) return 0
+        val remMs = (last + REFILL_COOLDOWN_MS) - System.currentTimeMillis()
+        return if (remMs <= 0L) 0 else ((remMs + 999L) / 1000L).toInt().coerceIn(0, 60)
+    }
 
     fun sync() {
         e = p.getInt("e", MAXE).coerceIn(0, MAXE)
+        cooldownSec = calcCooldownSec()
     }
 
     fun spend(): Boolean {
@@ -166,7 +176,11 @@ class EnergyManager(ctx: Context) {
     fun add(amount: Int = 1) {
         sync()
         e = minOf(MAXE, e + amount)
-        save()
+        p.edit()
+            .putInt("e", e)
+            .putLong("last_refill_ms", System.currentTimeMillis())
+            .apply()
+        cooldownSec = calcCooldownSec()
     }
 
     private fun save() = p.edit().putInt("e", e).apply()
@@ -456,6 +470,11 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                 tierLabel = activeTier?.label ?: "Free",
                 onLaunch = { currentScreen = "launch" },
                 onWatchAd = {
+                    energy.sync()
+                    if (energy.cooldownSec > 0) {
+                        Toast.makeText(activity, "Tunggu ${energy.cooldownSec} detik lagi untuk isi ulang.", Toast.LENGTH_SHORT).show()
+                        return@HomeScreen
+                    }
                     activity.ads.show(
                         onReward = {
                             energy.add()
@@ -685,13 +704,31 @@ fun HomeScreen(
                         )
 
                         if (energy.e < MAXE) {
+                            LaunchedEffect(energy.cooldownSec > 0) {
+                                while (energy.cooldownSec > 0) {
+                                    delay(1_000L)
+                                    energy.sync()
+                                }
+                            }
+                            val inCooldown = energy.cooldownSec > 0
                             TextButton(
                                 onClick = onWatchAd,
+                                enabled = !inCooldown,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Icon(Icons.Filled.Bolt, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(14.dp))
+                                Icon(
+                                    Icons.Filled.Bolt,
+                                    contentDescription = null,
+                                    tint = if (inCooldown) TextSecondaryDark else NeonCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
                                 Spacer(Modifier.width(4.dp))
-                                Text("Isi +1 Iklan", color = NeonCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(
+                                    text = if (inCooldown) "Tunggu ${energy.cooldownSec}d" else "Isi +1 Iklan",
+                                    color = if (inCooldown) TextSecondaryDark else NeonCyan,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
                             }
                         }
                     }

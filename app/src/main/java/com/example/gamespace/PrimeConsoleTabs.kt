@@ -2,6 +2,7 @@ package com.example.gamespace
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.ApplicationInfo
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -59,6 +61,10 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.data.WirelessPreferences
+import com.example.license.LicenseConfig
+import com.example.license.LicenseManager
+import com.example.license.LicenseResult
+import com.example.license.LicenseTier
 import com.example.ffsensi.model.FreeFireApp
 import com.example.ffsensi.model.FreeFirePackages
 import com.example.ffsensi.model.SensiProfilePreset
@@ -98,6 +104,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -708,6 +715,9 @@ fun TweakTabContent(
     var keepScreenOn by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.keepScreenOn(ctx, pkg) else false) }
     var smoothUi by remember(pkg) { mutableStateOf(if (pkg.isNotEmpty()) PrimeStore.smoothUi(ctx, pkg) else false) }
     var crosshair by remember { mutableStateOf(PrimeStore.loadCrosshairConfig(ctx)) }
+    val licenseState by remember(ctx) { LicenseManager.get(ctx) }.state.collectAsState()
+    val activeTier = (licenseState as? LicenseResult.Valid)?.info?.tier
+    val hasStandard = activeTier != null && activeTier.code >= LicenseTier.STANDARD.code
 
     LazyColumn(
         modifier = Modifier
@@ -974,19 +984,24 @@ fun TweakTabContent(
                             fontWeight = FontWeight.SemiBold
                         )
                         OptionChipRow(
-                            options = listOf(
-                                "0" to "Titik",
-                                "1" to "Plus (+)",
-                                "2" to "Lingkar",
-                                "3" to "Silang (✕)",
-                                "4" to "T-Aim"
-                            ),
+                            options = if (hasStandard) {
+                                listOf("0" to "Titik", "1" to "Plus (+)", "2" to "Lingkar", "3" to "Silang (✕)", "4" to "T-Aim")
+                            } else {
+                                listOf("0" to "Titik", "1" to "Plus (+)")
+                            },
                             selected = crosshair.style.toString(),
                             onSelect = {
                                 crosshair = crosshair.copy(style = it.toIntOrNull() ?: 1)
                                 syncCrosshairAndNotify(ctx, crosshair)
                             }
                         )
+                        if (!hasStandard) {
+                            Text(
+                                "Mode Free hanya mendukung Titik & Plus (+). Upgrade ke Key Standard/Pro untuk Lingkar, Silang, T-Aim, ukuran, warna lengkap & offset.",
+                                color = NeonAmber,
+                                fontSize = 11.sp
+                            )
+                        }
 
                         Text(
                             "Warna Reticle",
@@ -1011,99 +1026,101 @@ fun TweakTabContent(
                             colorDots = CROSSHAIR_COLORS
                         )
 
-                        CrosshairSliderRow(
-                            label = "Ukuran",
-                            valueText = "${crosshair.sizeDp} dp",
-                            value = crosshair.sizeDp.toFloat(),
-                            range = 10f..36f,
-                            onChange = {
-                                crosshair = crosshair.copy(sizeDp = it.roundToInt().coerceIn(10, 36))
-                                syncCrosshairAndNotify(ctx, crosshair)
-                            }
-                        )
-                        CrosshairSliderRow(
-                            label = "Ketebalan Garis",
-                            valueText = "${crosshair.thicknessDp} dp",
-                            value = crosshair.thicknessDp.toFloat(),
-                            range = 1f..4f,
-                            onChange = {
-                                crosshair = crosshair.copy(thicknessDp = it.roundToInt().coerceIn(1, 4))
-                                syncCrosshairAndNotify(ctx, crosshair)
-                            }
-                        )
-                        CrosshairSliderRow(
-                            label = "Celah Tengah",
-                            valueText = "${crosshair.gapDp} dp",
-                            value = crosshair.gapDp.toFloat(),
-                            range = 0f..8f,
-                            onChange = {
-                                crosshair = crosshair.copy(gapDp = it.roundToInt().coerceIn(0, 8))
-                                syncCrosshairAndNotify(ctx, crosshair)
-                            }
-                        )
-                        CrosshairSliderRow(
-                            label = "Opasitas",
-                            valueText = "${crosshair.opacityPct}%",
-                            value = crosshair.opacityPct.toFloat(),
-                            range = 35f..100f,
-                            onChange = {
-                                crosshair = crosshair.copy(opacityPct = it.roundToInt().coerceIn(35, 100))
-                                syncCrosshairAndNotify(ctx, crosshair)
-                            }
-                        )
-
-                        ConfigSwitch(
-                            label = "Outline Kontras",
-                            subtitle = "Garis tepi gelap agar reticle tetap jelas di map terang.",
-                            checked = crosshair.outlineEnabled,
-                            onChange = {
-                                crosshair = crosshair.copy(outlineEnabled = it)
-                                syncCrosshairAndNotify(ctx, crosshair)
-                            },
-                            icon = Icons.Filled.Visibility,
-                            iconTint = NeonCyan
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Offset Posisi: X ${crosshair.offsetX}px • Y ${crosshair.offsetY}px",
-                                color = TextSecondaryDark,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            TextButton(
-                                onClick = {
-                                    crosshair = crosshair.copy(offsetX = 0, offsetY = 0)
+                        if (hasStandard) {
+                            CrosshairSliderRow(
+                                label = "Ukuran",
+                                valueText = "${crosshair.sizeDp} dp",
+                                value = crosshair.sizeDp.toFloat(),
+                                range = 10f..36f,
+                                onChange = {
+                                    crosshair = crosshair.copy(sizeDp = it.roundToInt().coerceIn(10, 36))
                                     syncCrosshairAndNotify(ctx, crosshair)
                                 }
+                            )
+                            CrosshairSliderRow(
+                                label = "Ketebalan Garis",
+                                valueText = "${crosshair.thicknessDp} dp",
+                                value = crosshair.thicknessDp.toFloat(),
+                                range = 1f..4f,
+                                onChange = {
+                                    crosshair = crosshair.copy(thicknessDp = it.roundToInt().coerceIn(1, 4))
+                                    syncCrosshairAndNotify(ctx, crosshair)
+                                }
+                            )
+                            CrosshairSliderRow(
+                                label = "Celah Tengah",
+                                valueText = "${crosshair.gapDp} dp",
+                                value = crosshair.gapDp.toFloat(),
+                                range = 0f..8f,
+                                onChange = {
+                                    crosshair = crosshair.copy(gapDp = it.roundToInt().coerceIn(0, 8))
+                                    syncCrosshairAndNotify(ctx, crosshair)
+                                }
+                            )
+                            CrosshairSliderRow(
+                                label = "Opasitas",
+                                valueText = "${crosshair.opacityPct}%",
+                                value = crosshair.opacityPct.toFloat(),
+                                range = 35f..100f,
+                                onChange = {
+                                    crosshair = crosshair.copy(opacityPct = it.roundToInt().coerceIn(35, 100))
+                                    syncCrosshairAndNotify(ctx, crosshair)
+                                }
+                            )
+
+                            ConfigSwitch(
+                                label = "Outline Kontras",
+                                subtitle = "Garis tepi gelap agar reticle tetap jelas di map terang.",
+                                checked = crosshair.outlineEnabled,
+                                onChange = {
+                                    crosshair = crosshair.copy(outlineEnabled = it)
+                                    syncCrosshairAndNotify(ctx, crosshair)
+                                },
+                                icon = Icons.Filled.Visibility,
+                                iconTint = NeonCyan
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Reset (0,0)", color = ApexEmerald, fontSize = 11.sp)
+                                Text(
+                                    "Offset Posisi: X ${crosshair.offsetX}px • Y ${crosshair.offsetY}px",
+                                    color = TextSecondaryDark,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                TextButton(
+                                    onClick = {
+                                        crosshair = crosshair.copy(offsetX = 0, offsetY = 0)
+                                        syncCrosshairAndNotify(ctx, crosshair)
+                                    }
+                                ) {
+                                    Text("Reset (0,0)", color = ApexEmerald, fontSize = 11.sp)
+                                }
                             }
+                            CrosshairSliderRow(
+                                label = "Geser X",
+                                valueText = "${crosshair.offsetX} px",
+                                value = crosshair.offsetX.toFloat(),
+                                range = -24f..24f,
+                                onChange = {
+                                    crosshair = crosshair.copy(offsetX = it.roundToInt().coerceIn(-24, 24))
+                                    syncCrosshairAndNotify(ctx, crosshair)
+                                }
+                            )
+                            CrosshairSliderRow(
+                                label = "Geser Y",
+                                valueText = "${crosshair.offsetY} px",
+                                value = crosshair.offsetY.toFloat(),
+                                range = -24f..24f,
+                                onChange = {
+                                    crosshair = crosshair.copy(offsetY = it.roundToInt().coerceIn(-24, 24))
+                                    syncCrosshairAndNotify(ctx, crosshair)
+                                }
+                            )
                         }
-                        CrosshairSliderRow(
-                            label = "Geser X",
-                            valueText = "${crosshair.offsetX} px",
-                            value = crosshair.offsetX.toFloat(),
-                            range = -24f..24f,
-                            onChange = {
-                                crosshair = crosshair.copy(offsetX = it.roundToInt().coerceIn(-24, 24))
-                                syncCrosshairAndNotify(ctx, crosshair)
-                            }
-                        )
-                        CrosshairSliderRow(
-                            label = "Geser Y",
-                            valueText = "${crosshair.offsetY} px",
-                            value = crosshair.offsetY.toFloat(),
-                            range = -24f..24f,
-                            onChange = {
-                                crosshair = crosshair.copy(offsetY = it.roundToInt().coerceIn(-24, 24))
-                                syncCrosshairAndNotify(ctx, crosshair)
-                            }
-                        )
                     }
                 }
             }
@@ -1179,6 +1196,21 @@ fun ProToolsTabContent(
         return
     }
 
+    val proToolsCtx = LocalContext.current
+    val licenseState by remember(proToolsCtx) { LicenseManager.get(proToolsCtx) }.state.collectAsState()
+    val activeTier = (licenseState as? LicenseResult.Valid)?.info?.tier
+    val hasStandard = activeTier != null && activeTier.code >= LicenseTier.STANDARD.code
+    val hasPro = activeTier != null && activeTier.code >= LicenseTier.PRO.code
+    val openOrderWa = {
+        runCatching {
+            proToolsCtx.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(LicenseConfig.ORDER_WHATSAPP_URL))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+        Unit
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1186,37 +1218,7 @@ fun ProToolsTabContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
-        item(key = "gp_texture_tweak") {
-            TextureFeatureMenuCard(
-                activeStatus = if (isBridgeReady) "Siap Digunakan" else "Shell Offline",
-                onClick = {
-                    if (onOpenTextureMenu != null) onOpenTextureMenu()
-                    else showTextureMenu = true
-                }
-            )
-        }
-        item(key = "gp_smart_switch_dpi") {
-            SmartSwitchDpiSection(
-                targetGameName = if (preferences.pinnedGamePackages.isEmpty()) {
-                    "Free Fire & FF MAX"
-                } else {
-                    "Otomatis: ${preferences.pinnedGamePackages.size} game pin"
-                },
-                isShellConnected = isBridgeReady,
-                profile = preferences.smartSwitch,
-                onProfileChange = onSmartSwitchProfileChange,
-                onApplyManual = { cmd -> onExecuteShellCommands(listOf(cmd), false) },
-                onResetDefault = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
-            )
-        }
-        item(key = "gp_touch_boost") {
-            TouchBoostSection(
-                isShellConnected = isBridgeReady,
-                config = preferences.touchBoost,
-                onConfigChange = onTouchBoostConfigChange,
-                onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
-            )
-        }
+        // FREE: Sensitivitas X + Y & Thermal Guard
         item(key = "gp_sensitivity_xy") {
             SensitivityXySection(
                 isShellConnected = isBridgeReady,
@@ -1230,22 +1232,102 @@ fun ProToolsTabContent(
                 onBoostRam = onBoostGameRam
             )
         }
+
+        // STANDARD + PRO: Tekstur & Mode Ringan, Smart Switch DPI
+        item(key = "gp_texture_tweak") {
+            if (hasStandard) {
+                TextureFeatureMenuCard(
+                    activeStatus = if (isBridgeReady) "Siap Digunakan" else "Shell Offline",
+                    onClick = {
+                        if (onOpenTextureMenu != null) onOpenTextureMenu()
+                        else showTextureMenu = true
+                    }
+                )
+            } else {
+                TierLockedFeatureCard(
+                    title = "Tekstur & Mode Ringan",
+                    subtitle = "Kurangi beban tekstur & optimasi visual ringan per game.",
+                    requiredTier = "STANDARD",
+                    onUpgrade = openOrderWa
+                )
+            }
+        }
+        item(key = "gp_smart_switch_dpi") {
+            if (hasStandard) {
+                SmartSwitchDpiSection(
+                    targetGameName = if (preferences.pinnedGamePackages.isEmpty()) {
+                        "Free Fire & FF MAX"
+                    } else {
+                        "Otomatis: ${preferences.pinnedGamePackages.size} game pin"
+                    },
+                    isShellConnected = isBridgeReady,
+                    profile = preferences.smartSwitch,
+                    onProfileChange = onSmartSwitchProfileChange,
+                    onApplyManual = { cmd -> onExecuteShellCommands(listOf(cmd), false) },
+                    onResetDefault = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+                )
+            } else {
+                TierLockedFeatureCard(
+                    title = "Smart Switch DPI",
+                    subtitle = "Ganti DPI otomatis saat game dibuka & reset saat keluar.",
+                    requiredTier = "STANDARD",
+                    onUpgrade = openOrderWa
+                )
+            }
+        }
+
+        // PRO ONLY: Touch Boost Pro, DNS Stabilizer, Background App Freezer
+        item(key = "gp_touch_boost") {
+            if (hasPro) {
+                TouchBoostSection(
+                    isShellConnected = isBridgeReady,
+                    config = preferences.touchBoost,
+                    onConfigChange = onTouchBoostConfigChange,
+                    onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+                )
+            } else {
+                TierLockedFeatureCard(
+                    title = "Touch Boost Pro",
+                    subtitle = "Tuning respons layar sentuh ultra-cepat & anti-delay.",
+                    requiredTier = "PRO",
+                    onUpgrade = openOrderWa
+                )
+            }
+        }
         item(key = "gp_dns_stabilizer") {
-            NetworkDnsStabilizerSection(
-                isShellConnected = isBridgeReady,
-                selectedPreset = preferences.gamingDnsPreset,
-                onPresetChange = onGamingDnsPresetChange,
-                onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
-            )
+            if (hasPro) {
+                NetworkDnsStabilizerSection(
+                    isShellConnected = isBridgeReady,
+                    selectedPreset = preferences.gamingDnsPreset,
+                    onPresetChange = onGamingDnsPresetChange,
+                    onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+                )
+            } else {
+                TierLockedFeatureCard(
+                    title = "Network DNS Stabilizer",
+                    subtitle = "Kunci Private DNS gaming (Cloudflare, Google, AdGuard).",
+                    requiredTier = "PRO",
+                    onUpgrade = openOrderWa
+                )
+            }
         }
         item(key = "gp_app_freezer") {
-            BackgroundAppFreezerSection(
-                isShellConnected = isBridgeReady,
-                frozenPackages = preferences.frozenPackages,
-                installedApps = installedApps,
-                onFrozenPackagesChange = onFrozenPackagesChange,
-                onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
-            )
+            if (hasPro) {
+                BackgroundAppFreezerSection(
+                    isShellConnected = isBridgeReady,
+                    frozenPackages = preferences.frozenPackages,
+                    installedApps = installedApps,
+                    onFrozenPackagesChange = onFrozenPackagesChange,
+                    onExecuteShell = { cmd -> onExecuteShellCommands(listOf(cmd), false) }
+                )
+            } else {
+                TierLockedFeatureCard(
+                    title = "Background App Freezer",
+                    subtitle = "Bekukan aplikasi latar belakang agar RAM & CPU fokus ke game.",
+                    requiredTier = "PRO",
+                    onUpgrade = openOrderWa
+                )
+            }
         }
     }
 }
@@ -1752,5 +1834,63 @@ private fun CrosshairSliderRow(
             onValueChange = onChange,
             valueRange = range
         )
+    }
+}
+
+
+@Composable
+private fun TierLockedFeatureCard(
+    title: String,
+    subtitle: String,
+    requiredTier: String,
+    onUpgrade: () -> Unit
+) {
+    val badgeColor = if (requiredTier == "PRO") PrimeGold else NeonCyan
+    PrimeCard(accent = badgeColor) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(badgeColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Lock, contentDescription = null, tint = badgeColor, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(title, color = TextPrimaryDark, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Surface(
+                        color = badgeColor.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = requiredTier,
+                            color = badgeColor,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(subtitle, color = TextSecondaryDark, fontSize = 11.sp)
+            }
+            OutlinedButton(
+                onClick = onUpgrade,
+                border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.65f)),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text("Buka Key", color = badgeColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
