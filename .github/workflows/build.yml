@@ -69,7 +69,7 @@ jobs:
           ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
           ADMOB_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_ID }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: ./gradlew assembleRelease bundleRelease --stacktrace
+       run: ./gradlew assembleRelease bundleRelease --no-build-cache --no-configuration-cache --stacktrace
 
       - name: Upload APK & AAB Beta
         uses: actions/upload-artifact@v4
