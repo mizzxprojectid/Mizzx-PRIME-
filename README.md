@@ -33,20 +33,6 @@ Aplikasi utilitas gaming Android non-root berbasis **Kotlin & Jetpack Compose** 
 
 ---
 
-## Build Lokal
-
-1. Buka folder proyek di **Android Studio** atau gunakan terminal di root proyek.
-2. Untuk build debug atau menjalankan unit test di Windows menggunakan JBR bawaan Android Studio:
-
-```powershell
-"C:\Program Files\Android\Android Studio\jbr\bin\java.exe" -jar gradle\wrapper\gradle-wrapper.jar :app:assembleDebug
-"C:\Program Files\Android\Android Studio\jbr\bin\java.exe" -jar gradle\wrapper\gradle-wrapper.jar :app:testDebugUnitTest
-```
-
-3. Build rilis otomatis (`APK` & `AAB`) juga tersedia melalui workflow **GitHub Actions** di `.github/workflows/build.yml`.
-
----
-
 ## Komunitas & Tautan Resmi
 
 - **Saluran WhatsApp**: [Join Saluran WhatsApp](https://whatsapp.com/channel/0029VaZjYZn3wtbIU7qvdc26)
