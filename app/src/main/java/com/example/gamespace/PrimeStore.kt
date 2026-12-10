@@ -21,6 +21,18 @@ data class OverlayConfig(
     val opacityPercent: Int = 90
 )
 
+/** Profil otomatis lengkap per game (aktif saat overlay game dimulai). */
+data class GameAutoProfile(
+    val enabled: Boolean = false,
+    val autoCrosshair: Boolean = false,
+    val crosshairStyle: Int = 1,
+    val crosshairColor: String = "#00FF88",
+    val targetHz: String = "default",
+    val touchBoost: Boolean = false,
+    val focusAntiNotif: Boolean = false,
+    val coolDownMode: Boolean = false
+)
+
 /** Pengaturan crosshair overlay di tengah layar (0 = Titik, 1 = Plus, 2 = Lingkar, 3 = Silang, 4 = T-Aim). */
 data class CrosshairConfig(
     val enabled: Boolean = false,
@@ -229,6 +241,33 @@ object PrimeStore {
         runCatching {
             prefs(ctx).getString("sensi:$pkg", null)?.let { json.decodeFromString<SensitivityRecommendation>(it) }
         }.getOrNull()
+
+    fun loadGameAutoProfile(ctx: Context, pkg: String): GameAutoProfile {
+        val p = prefs(ctx)
+        return GameAutoProfile(
+            enabled = p.getBoolean("ap_on:$pkg", false),
+            autoCrosshair = p.getBoolean("ap_ch:$pkg", false),
+            crosshairStyle = p.getInt("ap_ch_style:$pkg", 1).coerceIn(0, 4),
+            crosshairColor = p.getString("ap_ch_color:$pkg", "#00FF88") ?: "#00FF88",
+            targetHz = p.getString("ap_hz:$pkg", "default") ?: "default",
+            touchBoost = p.getBoolean("ap_touch:$pkg", false),
+            focusAntiNotif = p.getBoolean("ap_focus:$pkg", false),
+            coolDownMode = p.getBoolean("ap_cool:$pkg", false)
+        )
+    }
+
+    fun saveGameAutoProfile(ctx: Context, pkg: String, c: GameAutoProfile) {
+        prefs(ctx).edit()
+            .putBoolean("ap_on:$pkg", c.enabled)
+            .putBoolean("ap_ch:$pkg", c.autoCrosshair)
+            .putInt("ap_ch_style:$pkg", c.crosshairStyle.coerceIn(0, 4))
+            .putString("ap_ch_color:$pkg", c.crosshairColor)
+            .putString("ap_hz:$pkg", c.targetHz)
+            .putBoolean("ap_touch:$pkg", c.touchBoost)
+            .putBoolean("ap_focus:$pkg", c.focusAntiNotif)
+            .putBoolean("ap_cool:$pkg", c.coolDownMode)
+            .apply()
+    }
 
     // ---------- Riwayat sesi ----------
     fun loadSessions(ctx: Context): List<SessionRecord> =

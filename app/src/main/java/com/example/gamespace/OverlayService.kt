@@ -80,6 +80,7 @@ class OverlayService : Service() {
         const val EXTRA_SESSION_TS = "session_ts"
         const val EXTRA_GAME_PKG = "game_pkg"
         const val EXTRA_KEEP_SCREEN_ON = "keep_screen_on"
+        private const val WARN_TEMP_C = 40f
         private const val HOT_TEMP_C = 42f
         private const val LOW_BATTERY = 15
 
@@ -130,6 +131,10 @@ class OverlayService : Service() {
     private var aimChip: TextView? = null
     private var dndChip: TextView? = null
     private var saverChip: TextView? = null
+    private var coolDownChip: TextView? = null
+    private var focusChip: TextView? = null
+    private var coolDownActive = false
+    private var focusAntiNotifActive = false
     private var saverActive: Boolean = false
 
     private var shell: OverlayShell? = null
@@ -191,6 +196,7 @@ class OverlayService : Service() {
             PrimeLive.clear()
             config = PrimeStore.loadOverlayConfig(this)
             buildOverlay()
+            applyAutoProfileIfEnabled(gamePkg)
             buildCrosshair()
             startMonitoring()
         }
@@ -411,6 +417,7 @@ class OverlayService : Service() {
             visibility = View.GONE
             setPadding(0, dp(3), 0, 0)
         }
+        alert.setOnClickListener { quickToggleCoolDown() }
         alertText = alert
 
         telemetryCard.addView(stats)
@@ -486,6 +493,16 @@ class OverlayService : Service() {
         row2.addView(chip("Shot") { quickScreenshot() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         row2.addView(chip("Keluar", danger = true) { exitGame() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
         kontrolContainer.addView(row2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+
+        val row3 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val coolBtn = chip("Adem") { quickToggleCoolDown() }
+        val focusBtn = chip("Fokus") { quickToggleFocusAntiNotif() }
+        coolDownChip = coolBtn
+        focusChip = focusBtn
+        row3.addView(coolBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row3.addView(focusBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        row3.addView(chip("Reset DNS") { quickResetDns() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        kontrolContainer.addView(row3, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
 
         val dpiToggle = chip("Atur DPI ▸") { toggleSideMenu("dpi") }
         sideMenuButtons["dpi"] = dpiToggle
@@ -918,7 +935,8 @@ class OverlayService : Service() {
                 ),
                 listOf(
                     "AdGuard" to { runOverlayToolCommand("DNS AdGuard", "settings put global private_dns_mode hostname; settings put global private_dns_specifier dns.adguard.com") },
-                    "Auto" to { runOverlayToolCommand("DNS Auto", "settings put global private_dns_mode opportunistic") }
+                    "Auto" to { runOverlayToolCommand("DNS Auto", "settings put global private_dns_mode opportunistic") },
+                    "Reset 1-Tap" to { quickResetDns() }
                 )
             )
         )
@@ -1336,7 +1354,8 @@ class OverlayService : Service() {
         lowFpsStreak = if (systemFps in 1..29) lowFpsStreak + 1 else 0
 
         val primaryAlert = when {
-            tempC >= HOT_TEMP_C -> "⚠ Suhu ${"%.1f".format(tempC)}°C tinggi, coba Hemat"
+            tempC >= HOT_TEMP_C -> "⚠ ${"%.1f".format(tempC)}°C Panas! Tap untuk Mode Adem"
+            tempC >= WARN_TEMP_C -> "⚠ ${"%.1f".format(tempC)}°C Rawan Throttle (Tap Adem)"
             !charging && batteryPct in 1..LOW_BATTERY -> "⚠ Baterai tinggal $batteryPct%"
             lowFpsStreak >= 3 -> "⚠ FPS rendah ($systemFps)"
             else -> null
@@ -1416,6 +1435,8 @@ class OverlayService : Service() {
         styleToggle(aimChip, aimOn, GREEN)
         styleToggle(dndChip, dndOn, CYAN)
         styleToggle(saverChip, saverActive, GOLD)
+        styleToggle(coolDownChip, coolDownActive, CYAN)
+        styleToggle(focusChip, focusAntiNotifActive, GREEN)
     }
 
     // ---------- Tombol cepat ----------
@@ -1587,7 +1608,13 @@ class OverlayService : Service() {
         shell = null
         if (sh != null && sessionTs > 0L && sh.isPrivileged()) {
             val baseRestore = GameSpaceManager.buildTuningScript(GamePerformanceProfile.BALANCED, false, gamePkg, false)
-            val restore = if (dpiChangedInOverlay) baseRestore + "\nwm density reset >/dev/null 2>&1 || true\n" else baseRestore
+            var restore = if (dpiChangedInOverlay) baseRestore + "\nwm density reset >/dev/null 2>&1 || true\n" else baseRestore
+            if (focusAntiNotifActive) {
+                restore += "\nsettings put global heads_up_notifications_enabled 1 >/dev/null 2>&1 || true\n"
+            }
+            if (coolDownActive) {
+                restore += "\nsettings delete system min_refresh_rate >/dev/null 2>&1 || true; settings delete system peak_refresh_rate >/dev/null 2>&1 || true; settings put global window_animation_scale 1.0 >/dev/null 2>&1 || true; settings put global transition_animation_scale 1.0 >/dev/null 2>&1 || true; settings put global animator_duration_scale 1.0 >/dev/null 2>&1 || true\n"
+            }
             CoroutineScope(Dispatchers.IO).launch {
                 runCatching { withTimeoutOrNull(6_000L) { sh.runScript(restore).collect { } } }
                 sh.dispose()
@@ -1764,4 +1791,66 @@ class OverlayService : Service() {
         }
         (android.os.SystemClock.elapsedRealtime() - start).toInt().coerceAtLeast(1)
     }.getOrNull()
+
+    private fun applyAutoProfileIfEnabled(pkg: String?) {
+        if (pkg.isNullOrBlank()) return
+        val ap = PrimeStore.loadGameAutoProfile(this, pkg)
+        if (!ap.enabled) return
+        if (ap.autoCrosshair) {
+            val cur = PrimeStore.loadCrosshairConfig(this)
+            PrimeStore.saveCrosshairConfig(
+                this,
+                cur.copy(enabled = true, style = ap.crosshairStyle, colorHex = ap.crosshairColor)
+            )
+        }
+        val cmds = mutableListOf<String>()
+        if (ap.touchBoost) {
+            cmds += "settings put system pointer_speed 7; settings put secure long_press_timeout 150"
+        }
+        if (ap.focusAntiNotif) {
+            focusAntiNotifActive = true
+            cmds += "settings put global heads_up_notifications_enabled 0"
+        }
+        if (ap.coolDownMode) {
+            coolDownActive = true
+            cmds += "settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 60.0; settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.0; am kill-all"
+        } else if (ap.targetHz != "default") {
+            cmds += "settings put system min_refresh_rate ${ap.targetHz}.0; settings put system peak_refresh_rate ${ap.targetHz}.0"
+        }
+        updateToggleChipStates()
+        if (cmds.isNotEmpty()) {
+            runOverlayToolCommand("Auto-Profile aktif", cmds.joinToString("; "))
+        }
+    }
+
+    private fun quickToggleCoolDown() {
+        coolDownActive = !coolDownActive
+        updateToggleChipStates()
+        if (coolDownActive) {
+            runOverlayToolCommand(
+                "Mode Adem ON (60Hz + Trim BG)",
+                "cmd power set-fixed-performance-mode-enabled false; settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 60.0; settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.0; am kill-all"
+            )
+        } else {
+            runOverlayToolCommand(
+                "Mode Adem OFF (Normal)",
+                "settings delete system min_refresh_rate; settings delete system peak_refresh_rate; settings put global window_animation_scale 1.0; settings put global transition_animation_scale 1.0; settings put global animator_duration_scale 1.0"
+            )
+        }
+    }
+
+    private fun quickToggleFocusAntiNotif() {
+        focusAntiNotifActive = !focusAntiNotifActive
+        updateToggleChipStates()
+        val valInt = if (focusAntiNotifActive) 0 else 1
+        val label = if (focusAntiNotifActive) "Fokus Anti-Notif ON" else "Fokus Anti-Notif OFF"
+        runOverlayToolCommand(label, "settings put global heads_up_notifications_enabled $valInt")
+    }
+
+    private fun quickResetDns() {
+        runOverlayToolCommand(
+            "Reset & Reconnect DNS",
+            "settings put global private_dns_mode off; sleep 1; settings put global private_dns_mode opportunistic"
+        )
+    }
 }

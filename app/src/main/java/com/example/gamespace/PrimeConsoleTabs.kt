@@ -1329,6 +1329,20 @@ fun ProToolsTabContent(
                 )
             }
         }
+        item(key = "gp_touch_tester") {
+            TouchSamplingTesterCard(
+                isBridgeReady = isBridgeReady,
+                onApplyRecommended = { pointerSpeed, longPressMs ->
+                    onExecuteShellCommands(
+                        listOf(
+                            "settings put system pointer_speed $pointerSpeed",
+                            "settings put secure long_press_timeout $longPressMs"
+                        ),
+                        false
+                    )
+                }
+            )
+        }
     }
 }
 
@@ -1341,6 +1355,10 @@ fun HistoryTabContent(sessions: List<SessionRecord>, onClearHistory: () -> Unit)
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
+        val latestCompleted = sessions.firstOrNull { it.durationSec > 0 }
+        if (latestCompleted != null) {
+            item { ShareableRecapCard(latestCompleted) }
+        }
         item { WeeklyStatsRow(PrimeStore.weeklyStats(sessions)) }
 
         item {
@@ -1690,6 +1708,8 @@ fun GameDetailBottomSheet(
                     Text(if (savedSensi == null) "Kalibrasi sensitivitas" else "Kalibrasi ulang", fontWeight = FontWeight.SemiBold)
                 }
             }
+
+            GameAutoProfileSection(game.pkg)
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
