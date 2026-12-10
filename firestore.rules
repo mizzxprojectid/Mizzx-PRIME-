@@ -98,7 +98,7 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() &&
              request.auth.token.email_verified == true &&
-             request.auth.token.email == 'GANTI_DENGAN_EMAIL_ADMIN@gmail.com';
+             request.auth.token.email == 'mizwar776@gmail.com';
     }
 
     // Online Short-Key licenses (format MZX-XXXX-XXXX)
