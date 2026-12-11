@@ -14,15 +14,15 @@
       },
       "oauth_client": [
         {
-          "client_id": "783452707286-vdjh73q5bud0r1bau87nu8b6l1fnmg3d.apps.googleusercontent.com",
+          "client_id": "783452707286-sgpbe9vesmsfmi3gm6qsct9sq9nbkf9v.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "id.mizzxproject.prime",
-            "certificate_hash": "e6e2c01c97574fe0312e83fd20d5c83e34cfe310"
+            "certificate_hash": "da99c6514cb1480f85e770ca3253d130a3a7f7dc"
           }
         },
         {
-          "client_id": "783452707286-qqu6t6pb8ip7ig9joodp8jpfk4ue7lmq.apps.googleusercontent.com",
+          "client_id": "783452707286-97sm2kumubqv1mlk0jte22t9qbcum87f.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
@@ -35,7 +35,7 @@
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "783452707286-qqu6t6pb8ip7ig9joodp8jpfk4ue7lmq.apps.googleusercontent.com",
+              "client_id": "783452707286-97sm2kumubqv1mlk0jte22t9qbcum87f.apps.googleusercontent.com",
               "client_type": 3
             }
           ]
