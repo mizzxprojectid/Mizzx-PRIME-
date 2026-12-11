@@ -16,7 +16,7 @@ plugins {
 val testAdmobAppId = "ca-app-pub-3940256099942544~3347511713"
 val testAdmobRewardedId = "ca-app-pub-3940256099942544/5224354917"
 val admobAppId = "ca-app-pub-5347279977313644~8398774191"
-val admobRewardedId = "ca-app-pub-5347279977313644/8793138826"
+val admobRewardedId = "ca-app-pub-5347279977313644/6825451038"
 
 android {
   namespace = "com.example"

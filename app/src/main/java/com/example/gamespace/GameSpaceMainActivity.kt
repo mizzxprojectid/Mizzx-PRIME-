@@ -188,18 +188,38 @@ class EnergyManager(ctx: Context) {
 
 class AdsManager(private val a: Activity) {
     private var ad: RewardedAd? = null
+    private var isLoading = false
+    var lastError: String? = null
+        private set
+
     fun load() {
+        if (ad != null || isLoading) return
+        isLoading = true
         runCatching {
-            RewardedAd.load(
-                a,
-                com.example.BuildConfig.ADMOB_REWARDED_ID,
-                AdRequest.Builder().build(),
-                object : RewardedAdLoadCallback() {
-                    override fun onAdLoaded(r: RewardedAd) { ad = r }
-                    override fun onAdFailedToLoad(e: LoadAdError) { ad = null }
-                }
-            )
-        }.onFailure { ad = null }
+            MobileAds.initialize(a.applicationContext) {
+                RewardedAd.load(
+                    a,
+                    com.example.BuildConfig.ADMOB_REWARDED_ID,
+                    AdRequest.Builder().build(),
+                    object : RewardedAdLoadCallback() {
+                        override fun onAdLoaded(r: RewardedAd) {
+                            ad = r
+                            isLoading = false
+                            lastError = null
+                        }
+                        override fun onAdFailedToLoad(e: LoadAdError) {
+                            ad = null
+                            isLoading = false
+                            lastError = "AdMob(${e.code}): ${e.message}"
+                        }
+                    }
+                )
+            }
+        }.onFailure {
+            ad = null
+            isLoading = false
+            lastError = it.message
+        }
     }
 
     fun show(onReward: () -> Unit, onNone: () -> Unit) {
