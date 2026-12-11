@@ -763,6 +763,10 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setExecutionBackend(backend: ExecutionBackend) {
+        if (backend == ExecutionBackend.ROOT && !RootAccessManager.isRootActive(getApplication())) {
+            _snackbarEvents.tryEmit("Jalur Root (su) hanya tersedia jika Root (LV 3) sudah diaktivasi.")
+            return
+        }
         viewModelScope.launch { preferencesManager.setExecutionBackend(backend) }
     }
 

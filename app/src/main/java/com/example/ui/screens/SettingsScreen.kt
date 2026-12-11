@@ -63,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,6 +92,7 @@ import com.example.cloud.CloudUiState
 import com.example.cloud.UserInfoProfile
 import com.example.data.ExecutionBackend
 import com.example.data.WirelessPreferences
+import com.example.gamespace.RootAccessManager
 import com.example.license.LicenseProfileCard
 import com.example.stats.UserStatsCard
 import com.example.ui.theme.MonoFontFamily
@@ -126,6 +128,7 @@ fun SettingsScreen(
     onNavigateToProducts: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var showClearHistoryDialog by rememberSaveable { mutableStateOf(false) }
     var showResetRsaDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -141,7 +144,6 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                val context = LocalContext.current
                 val licenseManager = remember(context) { LicenseManager.get(context) }
                 val licenseResult by licenseManager.state.collectAsStateWithLifecycle()
                 val numericId = remember(licenseManager) {
@@ -499,6 +501,14 @@ fun SettingsScreen(
 
             item {
                 SettingsGroupCard {
+                    LaunchedEffect(Unit) { RootAccessManager.init(context) }
+                    val isRootActive by RootAccessManager.isActivated.collectAsStateWithLifecycle()
+                    LaunchedEffect(isRootActive, preferences.executionBackend) {
+                        if (preferences.executionBackend == ExecutionBackend.ROOT && !isRootActive) {
+                            onSetExecutionBackend(ExecutionBackend.AUTO)
+                        }
+                    }
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -514,8 +524,13 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
+                                val activeLabel = if (preferences.executionBackend == ExecutionBackend.ROOT && !isRootActive) {
+                                    "Otomatis (Root non-aktif)"
+                                } else {
+                                    preferences.executionBackend.label
+                                }
                                 Text(
-                                    text = "Aktif: ${preferences.executionBackend.label}",
+                                    text = if (isRootActive) "Aktif: $activeLabel" else "Aktif: $activeLabel • Root (su) terkunci (non-root)",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -525,9 +540,11 @@ fun SettingsScreen(
                         val backends = ExecutionBackend.entries
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                             backends.forEachIndexed { index, backend ->
+                                val isOptionEnabled = backend != ExecutionBackend.ROOT || isRootActive
                                 SegmentedButton(
-                                    selected = preferences.executionBackend == backend,
-                                    onClick = { onSetExecutionBackend(backend) },
+                                    enabled = isOptionEnabled,
+                                    selected = preferences.executionBackend == backend && isOptionEnabled,
+                                    onClick = { if (isOptionEnabled) onSetExecutionBackend(backend) },
                                     shape = SegmentedButtonDefaults.itemShape(
                                         index = index,
                                         count = backends.size
