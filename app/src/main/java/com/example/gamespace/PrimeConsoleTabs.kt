@@ -79,6 +79,8 @@ import com.example.optimizer.TouchBoostConfig
 import com.example.smartdpi.SmartSwitchProfile
 import com.example.tweak.TextureSessionProfile
 import com.example.tweak.TextureTarget
+import com.example.tweak.NonRootGamingProfile
+import com.example.tweak.RootGamingProfile
 import com.example.tweak.TextureTweakManager
 import com.example.ui.components.BackgroundAppFreezerSection
 import com.example.ui.components.FreeFireSensiSection
@@ -88,6 +90,10 @@ import com.example.ui.components.SmartSwitchDpiSection
 import com.example.ui.components.ThermalGuardSection
 import com.example.ui.components.TouchBoostSection
 import com.example.ui.screens.TextureFeatureMenuCard
+import com.example.ui.screens.NonRootFeatureMenuCard
+import com.example.ui.screens.NonRootGamingScreen
+import com.example.ui.screens.RootFeatureMenuCard
+import com.example.ui.screens.RootGamingScreen
 import com.example.ui.screens.TextureTweakScreen
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Wifi
@@ -1223,12 +1229,56 @@ fun ProToolsTabContent(
     onApplyFreeFireSensi: () -> Unit = {},
     onRestoreFreeFireSensi: () -> Unit = {},
     onCleanFreeFireCache: () -> Unit = {},
-    onOpenTextureMenu: (() -> Unit)? = null
+    onOpenTextureMenu: (() -> Unit)? = null,
+    onRootGamingChange: (RootGamingProfile) -> Unit = {},
+    onOpenRootMenu: (() -> Unit)? = null,
+    onNonRootGamingChange: (NonRootGamingProfile) -> Unit = {},
+    onOpenNonRootMenu: (() -> Unit)? = null
 ) {
     var showTextureMenu by rememberSaveable { mutableStateOf(false) }
+    var showRootMenu by rememberSaveable { mutableStateOf(false) }
+    var showNonRootMenu by rememberSaveable { mutableStateOf(false) }
     val selfPackage = LocalContext.current.packageName
     val activeGame = games.orEmpty().firstOrNull { it.pkg == lastPlayed?.pkg } ?: games.orEmpty().firstOrNull()
 
+    if (showNonRootMenu) {
+        BackHandler { showNonRootMenu = false }
+        NonRootGamingScreen(
+            profile = preferences.nonRootGaming,
+            targetGameName = activeGame?.name ?: "Game Target",
+            targetPackageName = activeGame?.pkg ?: "com.mobile.legends",
+            availableApps = installedApps
+                .filter { it.packageName != selfPackage }
+                .map {
+                    TextureTarget(
+                        packageName = it.packageName,
+                        appName = it.appName,
+                        isKnownGame = it.isDetectedGame ||
+                            it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES
+                    )
+                },
+            isBridgeReady = isBridgeReady,
+            isExecuting = isExecuting,
+            onProfileChange = onNonRootGamingChange,
+            onRunShellScript = { script ->
+                if (script.isNotBlank()) onExecuteShellCommands(listOf(script), false)
+            },
+            onBack = { showNonRootMenu = false }
+        )
+        return
+    }
+    if (showRootMenu) {
+        BackHandler { showRootMenu = false }
+        RootGamingScreen(
+            profile = preferences.rootGaming,
+            onProfileChange = onRootGamingChange,
+            onBack = { showRootMenu = false },
+            onRestoreNow = { script ->
+                if (script.isNotBlank()) onExecuteShellCommands(listOf(script), false)
+            }
+        )
+        return
+    }
     if (showTextureMenu) {
         BackHandler { showTextureMenu = false }
         TextureTweakScreen(
@@ -1247,7 +1297,7 @@ fun ProToolsTabContent(
                 },
             sessionProfile = preferences.textureSession,
             onSessionProfileChange = onTextureSessionChange,
-            gameTurboActive = preferences.gameTurboMonitorEnabled,
+            isBridgeReady = isBridgeReady,
             isExecuting = isExecuting,
             onBack = { showTextureMenu = false },
             // Layar tetap terbuka setelah Simpan agar hasilnya bisa langsung diperiksa.
@@ -1314,6 +1364,27 @@ fun ProToolsTabContent(
                     onUpgrade = openOrderWa
                 )
             }
+        }
+        item(key = "gp_non_root_gaming") {
+            NonRootFeatureMenuCard(
+                profile = preferences.nonRootGaming,
+                isBridgeReady = isBridgeReady,
+                onClick = {
+                    if (onOpenNonRootMenu != null) onOpenNonRootMenu()
+                    else showNonRootMenu = true
+                }
+            )
+        }
+        item(key = "gp_root_gaming") {
+            val isRootActive by RootAccessManager.isActivated.collectAsState()
+            RootFeatureMenuCard(
+                profile = preferences.rootGaming,
+                isRootActive = isRootActive,
+                onClick = {
+                    if (onOpenRootMenu != null) onOpenRootMenu()
+                    else showRootMenu = true
+                }
+            )
         }
         item(key = "gp_smart_switch_dpi") {
             if (hasStandard) {

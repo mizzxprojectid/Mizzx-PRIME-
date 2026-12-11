@@ -30,11 +30,31 @@ class TextureVerifierTest {
         val result = TextureVerifier.verify(
             packages = listOf(pkg), textureEnabled = true, lodBias = 4.5f, renderScale = 0.75f,
             expectActive = true,
+            sharpPixel = true,
+            hardMipBoundary = true,
             runShell = shell(
                 "getprop debug.gles.texture_lod_bias" to "4.5\n",
+                "getprop debug.hwui.texture_lod_bias" to "4.5\n",
+                "getprop debug.gles.force_nearest_mipmap" to "1\n",
+                "getprop debug.hwui.filter_trilinear" to "false\n",
                 "settings get global angle_gl_driver_selection_pkgs" to "$pkg\n",
+                "getprop debug.angle.feature_overrides_enabled" to "forceNearestFiltering:forceNearestMipFiltering:forceTextureLodOffset3\n",
                 "cmd game list-modes $pkg" to "$pkg current mode: 2",
                 "cmd game list-configs $pkg" to "downscale=0.75"
+            )
+        )
+        assertTrue(result.allOk)
+    }
+
+    @Test
+    fun android13_gameOverlayFallback_isReportedOk() = runTest {
+        val result = TextureVerifier.verify(
+            packages = listOf(pkg), textureEnabled = false, lodBias = 0f, renderScale = 0.75f,
+            expectActive = true,
+            runShell = shell(
+                "cmd game list-modes $pkg" to "Unknown command: list-modes",
+                "cmd game list-configs $pkg" to "Unknown command: list-configs",
+                "device_config get game_overlay $pkg" to "mode=2,downscaleFactor=0.75"
             )
         )
         assertTrue(result.allOk)
@@ -45,15 +65,21 @@ class TextureVerifierTest {
         val result = TextureVerifier.verify(
             packages = listOf(pkg), textureEnabled = true, lodBias = 4.5f, renderScale = 1f,
             expectActive = true,
+            sharpPixel = true,
+            hardMipBoundary = true,
             runShell = shell(
                 "getprop debug.gles.texture_lod_bias" to "0",
+                "getprop debug.hwui.texture_lod_bias" to "0",
+                "getprop debug.gles.force_nearest_mipmap" to "0",
+                "getprop debug.hwui.filter_trilinear" to "",
                 "settings get global angle_gl_driver_selection_pkgs" to "null",
+                "getprop debug.angle.feature_overrides_enabled" to "",
                 "cmd game list-modes $pkg" to "$pkg current mode: 1"
             )
         )
         assertTrue(result.hasMismatch)
         assertFalse(result.allOk)
-        assertEquals(2, result.lines.count { it.state == VerifyState.MISMATCH })
+        assertEquals(6, result.lines.count { it.state == VerifyState.MISMATCH })
     }
 
     @Test
@@ -63,7 +89,11 @@ class TextureVerifierTest {
             expectActive = false,
             runShell = shell(
                 "getprop debug.gles.texture_lod_bias" to "",
+                "getprop debug.hwui.texture_lod_bias" to "",
+                "getprop debug.gles.force_nearest_mipmap" to "",
+                "getprop debug.hwui.filter_trilinear" to "",
                 "settings get global angle_gl_driver_selection_pkgs" to "null",
+                "getprop debug.angle.feature_overrides_enabled" to "",
                 "cmd game list-modes $pkg" to "$pkg current mode: 1"
             )
         )

@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
@@ -106,7 +107,13 @@ import com.example.ui.ShellBridgeViewModel
 import com.example.data.GamePerformanceProfile
 import com.example.ffsensi.ui.SensiCalibratorDialog
 import com.example.tweak.TextureTarget
+import com.example.data.PreferencesManager
+import com.example.data.WirelessPreferences
+import com.example.tweak.NonRootGamingTweakManager
+import com.example.tweak.RootGamingTweakManager
 import com.example.tweak.TextureTweakManager
+import com.example.ui.screens.NonRootGamingScreen
+import com.example.ui.screens.RootGamingScreen
 import com.example.ui.screens.TextureTweakScreen
 import com.example.license.LicenseManager
 import com.example.license.LicenseResult
@@ -299,6 +306,7 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
 
     BackHandler(currentScreen == "gs") { exitGameSpace() }
 
+    val gameSpacePrefs by remember(activity) { PreferencesManager(activity).preferences }.collectAsStateWithLifecycle(initialValue = WirelessPreferences())
     val playGame: (GameItem) -> Unit = playGame@{ game ->
         val profile = gameProfiles[game.pkg] ?: globalProfile
         val overlayOn = togglesState.getOrElse(5) { true }
@@ -319,6 +327,16 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
         selectedGame = null
         gameModeOn(activity, togglesState[0], togglesState[1])
         val ts = System.currentTimeMillis()
+        val textureProfile = gameSpacePrefs.textureSession
+        val usesTextureSession = textureProfile.enabled && game.pkg in textureProfile.packages
+        val rootProfile = gameSpacePrefs.rootGaming
+        val usesRootGaming = rootProfile.enabled && RootAccessManager.isRootActive(activity)
+        val rootRestoreScript = if (usesRootGaming) RootGamingTweakManager.buildRestoreScript(rootProfile) else ""
+        val nonRootProfile = gameSpacePrefs.nonRootGaming
+        val usesNonRootGaming = nonRootProfile.enabled
+        val nonRootRestoreScript = if (usesNonRootGaming) {
+            NonRootGamingTweakManager.buildRestoreScript(nonRootProfile, game.pkg)
+        } else ""
         if (overlayOn) {
             ContextCompat.startForegroundService(
                 activity,
@@ -326,6 +344,11 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                     .putExtra(OverlayService.EXTRA_SESSION_TS, ts)
                     .putExtra(OverlayService.EXTRA_GAME_PKG, game.pkg)
                     .putExtra(OverlayService.EXTRA_KEEP_SCREEN_ON, PrimeStore.keepScreenOn(activity, game.pkg))
+                    .putExtra(OverlayService.EXTRA_TEXTURE_SESSION_ACTIVE, usesTextureSession)
+                    .putExtra(OverlayService.EXTRA_TEXTURE_SESSION_TEXTURE_ENABLED, textureProfile.textureEnabled)
+                    .putExtra(OverlayService.EXTRA_ROOT_RESTORE_SCRIPT, rootRestoreScript)
+                    .putExtra(OverlayService.EXTRA_ROOT_THERMAL_ACTIVE, usesRootGaming && rootProfile.smartThermal)
+                    .putExtra(OverlayService.EXTRA_NON_ROOT_RESTORE_SCRIPT, nonRootRestoreScript)
             )
         }
         saveHistory(listOf(SessionRecord(game.name, ts, 0, 0, 0, profile, game.pkg)) + sessions)
@@ -372,7 +395,68 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                                 )
                             ).collect { }
                         }
+                        if (usesTextureSession && sh.isPrivileged()) {
+                            val rawTexCmds = TextureTweakManager.buildSessionApplyCommands(
+                                profile = textureProfile,
+                                packageName = game.pkg,
+                                includeLightMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                            )
+                            val texCmds = if (usesRootGaming && rootProfile.useResetprop) {
+                                RootGamingTweakManager.wrapSetpropWithResetprop(rawTexCmds)
+                            } else {
+                                rawTexCmds
+                            }
+                            if (texCmds.isNotEmpty()) {
+                                val safePkg = TextureTweakManager.sanitizePackages(listOf(game.pkg)).firstOrNull()
+                                val withForceStop = if (safePkg != null) texCmds + "am force-stop $safePkg 2>/dev/null || pkill -f $safePkg 2>/dev/null || true" else texCmds
+                                sh.runScript(withForceStop.joinToString("\n")).collect { }
+                            }
+                        }
+                        if (usesNonRootGaming) {
+                            val nonRootApply = NonRootGamingTweakManager.buildApplyScript(nonRootProfile, game.pkg)
+                            if (nonRootApply.isNotBlank()) {
+                                sh.runScript(nonRootApply).collect { }
+                            }
+                        }
+                        if (usesRootGaming && sh.hasRoot) {
+                            val rootApply = RootGamingTweakManager.buildApplyScript(rootProfile, game.pkg)
+                            if (rootApply.isNotBlank()) {
+                                sh.runScript(rootApply).collect { }
+                            }
+                        }
                         script?.let { sh.runScript(it.content).collect { } }
+                    }
+                } else if ((usesTextureSession && sh.isPrivileged()) || (usesNonRootGaming && sh.isPrivileged()) || (usesRootGaming && sh.hasRoot)) {
+                    withTimeoutOrNull(6_000L) {
+                        if (usesTextureSession && sh.isPrivileged()) {
+                            val rawTexCmds = TextureTweakManager.buildSessionApplyCommands(
+                                profile = textureProfile,
+                                packageName = game.pkg,
+                                includeLightMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                            )
+                            val texCmds = if (usesRootGaming && rootProfile.useResetprop) {
+                                RootGamingTweakManager.wrapSetpropWithResetprop(rawTexCmds)
+                            } else {
+                                rawTexCmds
+                            }
+                            if (texCmds.isNotEmpty()) {
+                                val safePkg = TextureTweakManager.sanitizePackages(listOf(game.pkg)).firstOrNull()
+                                val withForceStop = if (safePkg != null) texCmds + "am force-stop $safePkg 2>/dev/null || pkill -f $safePkg 2>/dev/null || true" else texCmds
+                                sh.runScript(withForceStop.joinToString("\n")).collect { }
+                            }
+                        }
+                        if (usesNonRootGaming && sh.isPrivileged()) {
+                            val nonRootApply = NonRootGamingTweakManager.buildApplyScript(nonRootProfile, game.pkg)
+                            if (nonRootApply.isNotBlank()) {
+                                sh.runScript(nonRootApply).collect { }
+                            }
+                        }
+                        if (usesRootGaming && sh.hasRoot) {
+                            val rootApply = RootGamingTweakManager.buildApplyScript(rootProfile, game.pkg)
+                            if (rootApply.isNotBlank()) {
+                                sh.runScript(rootApply).collect { }
+                            }
+                        }
                     }
                 }
             } finally {
@@ -817,6 +901,66 @@ fun GameSpaceDashboard(
     val vmSensiProgressText by shellViewModel.sensiProgressText.collectAsStateWithLifecycle()
     val vmLatestSensiRec by shellViewModel.latestSensiRecommendation.collectAsStateWithLifecycle()
     var showTextureScreen by rememberSaveable { mutableStateOf(false) }
+    var showRootScreen by rememberSaveable { mutableStateOf(false) }
+    var showNonRootScreen by rememberSaveable { mutableStateOf(false) }
+
+    if (showNonRootScreen) {
+        BackHandler { showNonRootScreen = false }
+        val activeGame = games.orEmpty().firstOrNull { it.pkg == lastPlayed?.pkg } ?: games.orEmpty().firstOrNull()
+        val selfPackage = activity.packageName
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .apexBackdrop(darkTheme = true)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            NonRootGamingScreen(
+                profile = vmPreferences.nonRootGaming,
+                targetGameName = activeGame?.name ?: "Game Target",
+                targetPackageName = activeGame?.pkg ?: "com.mobile.legends",
+                availableApps = vmInstalledApps
+                    .filter { it.packageName != selfPackage }
+                    .map {
+                        TextureTarget(
+                            packageName = it.packageName,
+                            appName = it.appName,
+                            isKnownGame = it.isDetectedGame ||
+                                it.packageName in TextureTweakManager.FREE_FIRE_PACKAGES
+                        )
+                    },
+                isBridgeReady = (vmConnectionState is AdbConnectionState.Connected) || vmShizukuStatus.isReady,
+                isExecuting = vmIsExecuting,
+                onProfileChange = shellViewModel::setNonRootGamingProfile,
+                onRunShellScript = { script ->
+                    if (script.isNotBlank()) shellViewModel.executeShellCommands(listOf(script), false)
+                },
+                onBack = { showNonRootScreen = false }
+            )
+        }
+        return
+    }
+
+    if (showRootScreen) {
+        BackHandler { showRootScreen = false }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .apexBackdrop(darkTheme = true)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            RootGamingScreen(
+                profile = vmPreferences.rootGaming,
+                onProfileChange = shellViewModel::setRootGamingProfile,
+                onBack = { showRootScreen = false },
+                onRestoreNow = { script ->
+                    if (script.isNotBlank()) shellViewModel.executeShellCommands(listOf(script), false)
+                }
+            )
+        }
+        return
+    }
 
     if (showTextureScreen) {
         BackHandler { showTextureScreen = false }
@@ -844,7 +988,7 @@ fun GameSpaceDashboard(
                     },
                 sessionProfile = vmPreferences.textureSession,
                 onSessionProfileChange = shellViewModel::setTextureSession,
-                gameTurboActive = vmPreferences.gameTurboMonitorEnabled,
+                isBridgeReady = (vmConnectionState is AdbConnectionState.Connected) || vmShizukuStatus.isReady,
                 isExecuting = vmIsExecuting,
                 onBack = { showTextureScreen = false },
                 onExecuteShellCommands = { commands, restartGame ->
@@ -1050,7 +1194,11 @@ fun GameSpaceDashboard(
                             onApplyFreeFireSensi = { shellViewModel.applyFreeFireSensiProfile(activity) },
                             onRestoreFreeFireSensi = shellViewModel::restoreFreeFireSensiProfile,
                             onCleanFreeFireCache = shellViewModel::cleanFreeFireGameCache,
-                            onOpenTextureMenu = { showTextureScreen = true }
+                            onOpenTextureMenu = { showTextureScreen = true },
+                            onRootGamingChange = shellViewModel::setRootGamingProfile,
+                            onOpenRootMenu = { showRootScreen = true },
+                            onNonRootGamingChange = shellViewModel::setNonRootGamingProfile,
+                            onOpenNonRootMenu = { showNonRootScreen = true }
                         )
                         "v3" -> HistoryTabContent(sessions, onClearHistory)
                         "v4" -> OverlayTabContent(overlayConfig, onOverlayConfigChange)

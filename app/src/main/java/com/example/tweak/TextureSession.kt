@@ -50,24 +50,52 @@ object TextureVerifier {
         lodBias: Float,
         renderScale: Float,
         expectActive: Boolean,
-        runShell: suspend (String) -> String
+        runShell: suspend (String) -> String,
+        sharpPixel: Boolean = false,
+        hardMipBoundary: Boolean = false
     ): TextureVerifyResult {
         val pkgs = TextureTweakManager.sanitizePackages(packages)
         val lines = mutableListOf<VerifyLine>()
 
         if (textureEnabled) {
             val expectedLod = if (expectActive) lodBias else 0f
-            val lodRaw = safeShell(runShell, "getprop debug.gles.texture_lod_bias").trim()
-            val lodValue = lodRaw.toFloatOrNull()
+            lines += verifyFloatProp(
+                label = "LOD bias (GLES)",
+                prop = "debug.gles.texture_lod_bias",
+                expected = expectedLod,
+                runShell = runShell
+            )
+            lines += verifyFloatProp(
+                label = "LOD bias (HWUI)",
+                prop = "debug.hwui.texture_lod_bias",
+                expected = expectedLod,
+                runShell = runShell
+            )
+
+            val expectNearest = expectActive && hardMipBoundary
+            val nearestRaw = safeShell(runShell, "getprop debug.gles.force_nearest_mipmap").trim()
             lines += when {
-                lodValue == null && expectedLod == 0f ->
-                    VerifyLine("LOD bias", VerifyState.OK, "tidak diatur (asli)")
-                lodValue == null ->
-                    VerifyLine("LOD bias", VerifyState.MISMATCH, "kosong, seharusnya $expectedLod")
-                lodValue != null && abs(lodValue - expectedLod) < 0.01f ->
-                    VerifyLine("LOD bias", VerifyState.OK, "$lodValue")
+                expectNearest && nearestRaw == "1" ->
+                    VerifyLine("Batas mipmap tegas", VerifyState.OK, "1 (aktif)")
+                expectNearest ->
+                    VerifyLine("Batas mipmap tegas", VerifyState.MISMATCH, "terbaca '${nearestRaw.ifEmpty { "kosong" }}', seharusnya 1")
+                nearestRaw.isEmpty() || nearestRaw == "0" ->
+                    VerifyLine("Batas mipmap tegas", VerifyState.OK, "tidak diatur (asli)")
                 else ->
-                    VerifyLine("LOD bias", VerifyState.MISMATCH, "terbaca $lodValue, seharusnya $expectedLod")
+                    VerifyLine("Batas mipmap tegas", VerifyState.MISMATCH, "terbaca $nearestRaw, seharusnya 0")
+            }
+
+            val expectSharp = expectActive && sharpPixel
+            val trilinearRaw = safeShell(runShell, "getprop debug.hwui.filter_trilinear").trim().lowercase()
+            lines += when {
+                expectSharp && trilinearRaw == "false" ->
+                    VerifyLine("Piksel tajam (HWUI)", VerifyState.OK, "false (aktif)")
+                expectSharp ->
+                    VerifyLine("Piksel tajam (HWUI)", VerifyState.MISMATCH, "terbaca '${trilinearRaw.ifEmpty { "kosong" }}', seharusnya false")
+                trilinearRaw.isEmpty() || trilinearRaw == "true" ->
+                    VerifyLine("Piksel tajam (HWUI)", VerifyState.OK, "tidak diatur (asli)")
+                else ->
+                    VerifyLine("Piksel tajam (HWUI)", VerifyState.MISMATCH, "terbaca $trilinearRaw, seharusnya asli")
             }
 
             val angleRaw = safeShell(runShell, "settings get global angle_gl_driver_selection_pkgs").trim()
@@ -86,17 +114,54 @@ object TextureVerifier {
                     VerifyLine("Driver ANGLE", VerifyState.MISMATCH, "masih terpasang: ${angleList.joinToString()}")
                 }
             }
+
+            val expectedFeatures = if (expectActive) {
+                TextureTweakManager.buildAngleEnabledFeatures(lodBias, sharpPixel, hardMipBoundary)
+            } else {
+                emptyList()
+            }
+            val actualFeaturesRaw = safeShell(runShell, "getprop debug.angle.feature_overrides_enabled").trim()
+            val actualFeatures = actualFeaturesRaw.split(':').map { it.trim() }.filter { it.isNotEmpty() }
+            lines += when {
+                expectedFeatures.isEmpty() && actualFeatures.isEmpty() ->
+                    VerifyLine("Fitur ANGLE", VerifyState.OK, "tidak diatur (asli)")
+                expectedFeatures.isEmpty() ->
+                    VerifyLine("Fitur ANGLE", VerifyState.MISMATCH, "masih terpasang: $actualFeaturesRaw")
+                expectedFeatures.all { it in actualFeatures } ->
+                    VerifyLine("Fitur ANGLE", VerifyState.OK, actualFeaturesRaw)
+                else ->
+                    VerifyLine(
+                        "Fitur ANGLE",
+                        VerifyState.MISMATCH,
+                        "terbaca '${actualFeaturesRaw.ifEmpty { "kosong" }}', seharusnya ${expectedFeatures.joinToString(":")}"
+                    )
+            }
         }
 
         for (pkg in pkgs) {
             val modes = safeShell(runShell, "cmd game list-modes $pkg").trim()
             val current = parseCurrentMode(modes)
+            val overlay = if (current == null) {
+                safeShell(runShell, "device_config get game_overlay $pkg").trim()
+            } else {
+                ""
+            }
             val wantPerformance = expectActive && renderScale < 1f
             val label = "Mode game ($pkg)"
             lines += when {
-                current == null ->
-                    VerifyLine(label, VerifyState.UNKNOWN, modes.lineSequence().firstOrNull()?.take(100).orEmpty()
-                        .ifBlank { "perintah tidak mengembalikan data (ROM mungkin tidak mendukung)" })
+                current == null -> when {
+                    wantPerformance && overlay.contains("mode=2") ->
+                        VerifyLine(label, VerifyState.OK, "performance (game_overlay)")
+                    !wantPerformance && overlay.equals("null", ignoreCase = true) ->
+                        VerifyLine(label, VerifyState.OK, "standard (game_overlay bersih)")
+                    else ->
+                        VerifyLine(
+                            label,
+                            VerifyState.UNKNOWN,
+                            modes.lineSequence().firstOrNull()?.take(100).orEmpty()
+                                .ifBlank { "perintah tidak mengembalikan data (ROM mungkin tidak mendukung)" }
+                        )
+                }
                 wantPerformance && current == "performance" ->
                     VerifyLine(label, VerifyState.OK, "performance")
                 !wantPerformance && current != "performance" ->
@@ -108,15 +173,41 @@ object TextureVerifier {
             if (wantPerformance) {
                 val cfg = safeShell(runShell, "cmd game list-configs $pkg")
                 val scaleText = renderScale.toString()
-                lines += if (cfg.contains(scaleText)) {
-                    VerifyLine("Skala resolusi ($pkg)", VerifyState.OK, scaleText)
-                } else {
-                    VerifyLine("Skala resolusi ($pkg)", VerifyState.UNKNOWN, "tidak terbaca dari ROM ini")
+                val overlayCheck = overlay.ifEmpty {
+                    safeShell(runShell, "device_config get game_overlay $pkg").trim()
+                }
+                lines += when {
+                    cfg.contains(scaleText) ->
+                        VerifyLine("Skala resolusi ($pkg)", VerifyState.OK, scaleText)
+                    overlayCheck.contains("downscaleFactor=$scaleText") ->
+                        VerifyLine("Skala resolusi ($pkg)", VerifyState.OK, "$scaleText (game_overlay)")
+                    else ->
+                        VerifyLine("Skala resolusi ($pkg)", VerifyState.UNKNOWN, "tidak terbaca dari ROM ini")
                 }
             }
         }
 
         return TextureVerifyResult(lines)
+    }
+
+    private suspend fun verifyFloatProp(
+        label: String,
+        prop: String,
+        expected: Float,
+        runShell: suspend (String) -> String
+    ): VerifyLine {
+        val raw = safeShell(runShell, "getprop $prop").trim()
+        val value = raw.toFloatOrNull()
+        return when {
+            value == null && expected == 0f ->
+                VerifyLine(label, VerifyState.OK, "tidak diatur (asli)")
+            value == null ->
+                VerifyLine(label, VerifyState.MISMATCH, "kosong, seharusnya $expected")
+            abs(value - expected) < 0.01f ->
+                VerifyLine(label, VerifyState.OK, "$value")
+            else ->
+                VerifyLine(label, VerifyState.MISMATCH, "terbaca $value, seharusnya $expected")
+        }
     }
 
     private val CURRENT_MODE_REGEX =

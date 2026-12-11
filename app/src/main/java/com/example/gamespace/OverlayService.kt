@@ -1,4 +1,6 @@
 package com.example.gamespace
+import com.example.tweak.RootGamingTweakManager
+import com.example.tweak.TextureTweakManager
 
 import android.app.ActivityManager
 import android.app.Notification
@@ -85,6 +87,11 @@ class OverlayService : Service() {
         const val EXTRA_SESSION_TS = "session_ts"
         const val EXTRA_GAME_PKG = "game_pkg"
         const val EXTRA_KEEP_SCREEN_ON = "keep_screen_on"
+        const val EXTRA_TEXTURE_SESSION_ACTIVE = "extra_texture_session_active"
+        const val EXTRA_TEXTURE_SESSION_TEXTURE_ENABLED = "extra_texture_session_texture_enabled"
+        const val EXTRA_ROOT_RESTORE_SCRIPT = "extra_root_restore_script"
+        const val EXTRA_ROOT_THERMAL_ACTIVE = "extra_root_thermal_active"
+        const val EXTRA_NON_ROOT_RESTORE_SCRIPT = "extra_non_root_restore_script"
         private const val WARN_TEMP_C = 40f
         private const val HOT_TEMP_C = 42f
         private const val LOW_BATTERY = 15
@@ -165,6 +172,11 @@ class OverlayService : Service() {
 
     @Volatile private var pingMs: Int? = null
     private var keepScreenOn: Boolean = false
+    private var textureSessionActive = false
+    private var textureSessionTextureEnabled = true
+    private var rootRestoreScript: String = ""
+    private var rootThermalActive = false
+    private var nonRootRestoreScript: String = ""
     @Volatile private var dpiChangedInOverlay: Boolean = false
     private var coolDownActive = false
     private var focusAntiNotifActive = false
@@ -230,6 +242,11 @@ class OverlayService : Service() {
             sessionTs = i?.getLongExtra(EXTRA_SESSION_TS, 0L) ?: 0L
             gamePkg = i?.getStringExtra(EXTRA_GAME_PKG)
             keepScreenOn = i?.getBooleanExtra(EXTRA_KEEP_SCREEN_ON, false) ?: false
+            textureSessionActive = i?.getBooleanExtra(EXTRA_TEXTURE_SESSION_ACTIVE, false) ?: false
+            textureSessionTextureEnabled = i?.getBooleanExtra(EXTRA_TEXTURE_SESSION_TEXTURE_ENABLED, true) ?: true
+            rootRestoreScript = i?.getStringExtra(EXTRA_ROOT_RESTORE_SCRIPT).orEmpty()
+            rootThermalActive = i?.getBooleanExtra(EXTRA_ROOT_THERMAL_ACTIVE, false) ?: false
+            nonRootRestoreScript = i?.getStringExtra(EXTRA_NON_ROOT_RESTORE_SCRIPT).orEmpty()
             sessionStartMs = System.currentTimeMillis()
             PrimeLive.clear()
             config = PrimeStore.loadOverlayConfig(this)
@@ -1623,6 +1640,14 @@ class OverlayService : Service() {
             }
         }
         val now = System.currentTimeMillis()
+        if (rootThermalActive && tempC >= 44.5f) {
+            rootThermalActive = false
+            val thermalReset = RootGamingTweakManager.buildThermalSafeResetScript()
+            shell?.let { sh ->
+                scope.launch { runCatching { sh.runScript(thermalReset).collect { } } }
+            }
+            Toast.makeText(this, "Suhu ≥ 44.5°C: Thermal otomatis dikembalikan ke mode aman.", Toast.LENGTH_LONG).show()
+        }
         if (autoCoolEnabled && !coolDownActive && tempC >= HOT_TEMP_C) {
             autoCoolTriggered = true
             quickToggleCoolDown()
@@ -2287,6 +2312,33 @@ class OverlayService : Service() {
             }
             if (coolDownActive) {
                 restore += "\nsettings delete system min_refresh_rate >/dev/null 2>&1 || true; settings delete system peak_refresh_rate >/dev/null 2>&1 || true; settings put global window_animation_scale 1.0 >/dev/null 2>&1 || true; settings put global transition_animation_scale 1.0 >/dev/null 2>&1 || true; settings put global animator_duration_scale 1.0 >/dev/null 2>&1 || true\n"
+            }
+            val activePkg = gamePkg
+            if (textureSessionActive && !activePkg.isNullOrBlank()) {
+                val includeLightMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                val texReset = if (textureSessionTextureEnabled) {
+                    TextureTweakManager.buildTextureCommands(
+                        packageNames = listOf(activePkg),
+                        lodBias = 0f,
+                        sharpPixel = false,
+                        hardMipBoundary = false,
+                        renderScale = 1.0f,
+                        includeLightMode = includeLightMode
+                    )
+                } else if (includeLightMode) {
+                    TextureTweakManager.buildLightModeCommands(listOf(activePkg), 1.0f)
+                } else {
+                    emptyList()
+                }
+                if (texReset.isNotEmpty()) {
+                    restore += "\n" + texReset.joinToString("\n") + "\n"
+                }
+            }
+            if (rootRestoreScript.isNotBlank()) {
+                restore += "\n" + rootRestoreScript + "\n"
+            }
+            if (nonRootRestoreScript.isNotBlank()) {
+                restore += "\n" + nonRootRestoreScript + "\n"
             }
             CoroutineScope(Dispatchers.IO).launch {
                 try { withTimeoutOrNull(6_000L) { sh.runScript(restore).collect { } } } catch (_: Exception) {}

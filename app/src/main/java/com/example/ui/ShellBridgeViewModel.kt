@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import android.content.ContentResolver
 import android.content.Context
+import android.os.Build
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -49,6 +50,8 @@ import com.example.gamespace.InstalledGameApp
 import com.example.smartdpi.SmartDpiResolutionEngine
 import com.example.smartdpi.SmartSwitchProfile
 import com.example.tweak.TextureSessionProfile
+import com.example.tweak.NonRootGamingProfile
+import com.example.tweak.RootGamingProfile
 import com.example.tweak.TextureTweakManager
 import com.example.optimizer.GamingDnsPreset
 import com.example.optimizer.TouchBoostConfig
@@ -1586,6 +1589,14 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     private var textureSessionActivePkg: String? = null
     private var textureSessionActiveProfile: TextureSessionProfile? = null
 
+    fun setNonRootGamingProfile(profile: NonRootGamingProfile) {
+        viewModelScope.launch { preferencesManager.setNonRootGamingProfile(profile) }
+    }
+
+    fun setRootGamingProfile(profile: RootGamingProfile) {
+        viewModelScope.launch { preferencesManager.setRootGamingProfile(profile) }
+    }
+
     fun setTextureSession(profile: TextureSessionProfile) {
         viewModelScope.launch {
             preferencesManager.setTextureSession(profile)
@@ -1610,9 +1621,10 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 if (textureSessionActivePkg == packageName) return
                 val prevPkg = textureSessionActivePkg
                 val prevProfile = textureSessionActiveProfile
+                val supportsLightMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 if (prevPkg != null && prevProfile != null) {
                     runTextureSessionCommands(
-                        TextureTweakManager.buildSessionResetCommands(prevProfile, prevPkg),
+                        TextureTweakManager.buildSessionResetCommands(prevProfile, prevPkg, includeLightMode = supportsLightMode),
                         "Kembalikan $prevPkg"
                     )
                 }
@@ -1620,17 +1632,18 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 textureSessionActivePkg = packageName
                 textureSessionActiveProfile = profile
                 runTextureSessionCommands(
-                    TextureTweakManager.buildSessionApplyCommands(profile, packageName),
+                    TextureTweakManager.buildSessionApplyCommands(profile, packageName, includeLightMode = supportsLightMode),
                     "Terapkan $packageName"
                 )
             } else {
+                val supportsLightMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 val active = textureSessionActivePkg ?: return
                 if (active != packageName) return
                 val activeProfile = textureSessionActiveProfile ?: profile
                 textureSessionActivePkg = null
                 textureSessionActiveProfile = null
                 runTextureSessionCommands(
-                    TextureTweakManager.buildSessionResetCommands(activeProfile, active),
+                    TextureTweakManager.buildSessionResetCommands(activeProfile, active, includeLightMode = supportsLightMode),
                     "Kembalikan $active"
                 )
             }

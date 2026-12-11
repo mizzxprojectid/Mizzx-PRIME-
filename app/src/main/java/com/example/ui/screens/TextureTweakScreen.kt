@@ -84,6 +84,7 @@ import com.example.tweak.TextureVerifier
 import com.example.tweak.VerifyState
 import com.example.ui.theme.PrimeBadge
 import com.example.ui.theme.PrimeCard
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -166,7 +167,7 @@ fun TextureTweakScreen(
     availableTargets: List<TextureTarget> = emptyList(),
     sessionProfile: TextureSessionProfile = TextureSessionProfile(),
     onSessionProfileChange: (TextureSessionProfile) -> Unit = {},
-    gameTurboActive: Boolean = false,
+    isBridgeReady: Boolean = true,
     isExecuting: Boolean = false,
     executeShellAndGetOutput: suspend (String) -> String = { "" },
     onExecuteShellCommands: (commands: List<String>, restartGame: Boolean) -> Unit
@@ -178,13 +179,31 @@ fun TextureTweakScreen(
     var compatInfo by remember { mutableStateOf<DeviceTweakCompatibility?>(null) }
 
     // Tab: 0 = Tekstur, 1 = Mode Ringan
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember {
+        mutableIntStateOf(if (sessionProfile.isNonDefault && !sessionProfile.textureEnabled) 1 else 0)
+    }
 
-    // State Tekstur
-    var activePreset by remember { mutableStateOf("Kotak Total") }
-    var sliderIndex by remember { mutableFloatStateOf(3f) }
-    var sharpPixel by remember { mutableStateOf(true) }
-    var hardMipBoundary by remember { mutableStateOf(true) }
+    // State Tekstur (dipulihkan dari sessionProfile bila sudah pernah disimpan)
+    val hasSavedProfile = sessionProfile.isNonDefault || sessionProfile.enabled
+    val initialLevelIdx = if (hasSavedProfile) {
+        TextureLevel.entries.indexOfFirst { abs(it.lodBias - sessionProfile.lodBias) < 0.1f }
+            .takeIf { it >= 0 } ?: 3
+    } else 3
+    var sliderIndex by remember { mutableFloatStateOf(initialLevelIdx.toFloat()) }
+    var sharpPixel by remember { mutableStateOf(if (hasSavedProfile) sessionProfile.sharpPixel else true) }
+    var hardMipBoundary by remember { mutableStateOf(if (hasSavedProfile) sessionProfile.hardMipBoundary else true) }
+    var activePreset by remember {
+        mutableStateOf(
+            if (!hasSavedProfile) "Kotak Total"
+            else when {
+                initialLevelIdx == 0 && !sessionProfile.sharpPixel && !sessionProfile.hardMipBoundary -> "Asli"
+                initialLevelIdx == 1 && !sessionProfile.sharpPixel && !sessionProfile.hardMipBoundary -> "Halus"
+                initialLevelIdx == 2 && sessionProfile.sharpPixel && !sessionProfile.hardMipBoundary -> "Retro"
+                initialLevelIdx == 3 && sessionProfile.sharpPixel && sessionProfile.hardMipBoundary -> "Kotak Total"
+                else -> "Kustom"
+            }
+        )
+    }
     var enableForTargetGame by remember { mutableStateOf(true) }
 
     // Target game: bisa satu game (FF ori / FF MAX / lainnya) atau FF ori + FF MAX sekaligus
@@ -204,7 +223,12 @@ fun TextureTweakScreen(
     val hasBothFreeFire = TextureTweakManager.FREE_FIRE_PACKAGES.all { ff ->
         targetOptions.any { it.packageName == ff }
     }
-    var selectedPackages by remember { mutableStateOf(listOf(targetPackageName)) }
+    var selectedPackages by remember {
+        mutableStateOf(
+            sessionProfile.packages.takeIf { it.isNotEmpty() }?.toList()
+                ?: listOf(targetPackageName)
+        )
+    }
     val selectedGameLabel = when {
         selectedPackages.size > 1 &&
             selectedPackages.toSet() == TextureTweakManager.FREE_FIRE_PACKAGES.toSet() ->
@@ -222,18 +246,30 @@ fun TextureTweakScreen(
     var isVerifying by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    // State Mode Ringan
-    var selectedScale by remember { mutableStateOf(LightModeScale.HEMAT) }
+    // State Mode Ringan (default NORMAL agar tab Tekstur tidak diam-diam melakukan downscale)
+    var selectedScale by remember {
+        mutableStateOf(
+            if (hasSavedProfile) {
+                LightModeScale.entries.minByOrNull { abs(it.scaleFactor - sessionProfile.renderScale) }
+                    ?: LightModeScale.NORMAL
+            } else {
+                LightModeScale.NORMAL
+            }
+        )
+    }
 
-    // Jalankan deteksi GPU/ANGLE saat layar dibuka & otomatis pindah tab jika Mali/Non-Adreno
-    LaunchedEffect(Unit) {
+    // Jalankan deteksi GPU/ANGLE saat layar dibuka & ulangi otomatis bila koneksi Shell berubah
+    LaunchedEffect(isBridgeReady) {
         val result = TextureCompatibilityChecker.checkCompatibility(
             context = context,
             runShell = executeShellAndGetOutput
         )
         compatInfo = result
-        if (!result.canUseTextureTweak && result.canUseLightMode) {
-            selectedTab = 1 // Otomatis masuk ke Mode Ringan pada GPU Mali
+        if (result.status == SupportStatus.LIGHT_MODE_ONLY && !result.canUseTextureTweak && result.canUseLightMode) {
+            selectedTab = 1 // Otomatis masuk ke Mode Ringan pada GPU Mali / Non-Adreno
+            if (!hasSavedProfile && selectedScale == LightModeScale.NORMAL) {
+                selectedScale = LightModeScale.HEMAT
+            }
         }
     }
 
@@ -256,7 +292,7 @@ fun TextureTweakScreen(
             lodBias = if (useTextureNow) level.lodBias else 0f,
             sharpPixel = useTextureNow && on && sharpPixel,
             hardMipBoundary = useTextureNow && on && hardMipBoundary,
-            renderScale = if (on) selectedScale.scaleFactor else 1f
+            renderScale = if (on && canUseLight) selectedScale.scaleFactor else 1f
         )
     }
 
@@ -413,10 +449,10 @@ fun TextureTweakScreen(
             // Banner Status GPU / Kompatibilitas
             compatInfo?.let { info ->
                 if (info.status != SupportStatus.FULL_SUPPORT) {
-                    val bannerColor = if (info.status == SupportStatus.LIGHT_MODE_ONLY) {
-                        cs.secondary
-                    } else {
-                        cs.error
+                    val bannerColor = when (info.status) {
+                        SupportStatus.LIGHT_MODE_ONLY -> cs.secondary
+                        SupportStatus.SHELL_OFFLINE -> cs.tertiary
+                        else -> cs.error
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -758,6 +794,7 @@ fun TextureTweakScreen(
                                     if (checked) buildSessionProfile(true)
                                     else sessionProfile.copy(enabled = false)
                                 )
+
                             },
                             colors = SwitchDefaults.colors(
                                 checkedTrackColor = cs.primary,
@@ -765,18 +802,10 @@ fun TextureTweakScreen(
                             )
                         )
                     }
-                    if (sessionProfile.enabled && !gameTurboActive) {
-                        Text(
-                            "Game Turbo belum aktif, jadi game tidak terdeteksi otomatis. " +
-                                "Aktifkan izin tampil di atas aplikasi lain lalu nyalakan Game Turbo.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.error
-                        )
-                    }
+
                     Text(
-                        "Dibuka lewat Game Space: setelan terpasang sebelum game mulai. " +
-                            "Dibuka dari luar aplikasi: terpasang setelah game terdeteksi, " +
-                            "jadi sebagian game perlu ditutup lalu dibuka sekali lagi.",
+                        "Saat game dibuka lewat GAME PRIME, setelan dipasang sebelum game mulai " +
+                            "dan dikembalikan otomatis saat sesi GAME PRIME ditutup.",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant
                     )
@@ -807,7 +836,9 @@ fun TextureTweakScreen(
                                     lodBias = expected.lodBias,
                                     renderScale = expected.renderScale,
                                     expectActive = enableForTargetGame && expected.isNonDefault,
-                                    runShell = executeShellAndGetOutput
+                                    runShell = executeShellAndGetOutput,
+                                    sharpPixel = expected.sharpPixel,
+                                    hardMipBoundary = expected.hardMipBoundary
                                 )
                                 isVerifying = false
                             }
@@ -872,10 +903,10 @@ fun TextureTweakScreen(
             // Banner Status GPU / Kompatibilitas
             compatInfo?.let { info ->
                 if (info.status != SupportStatus.FULL_SUPPORT) {
-                    val bannerColor = if (info.status == SupportStatus.LIGHT_MODE_ONLY) {
-                        cs.secondary
-                    } else {
-                        cs.error
+                    val bannerColor = when (info.status) {
+                        SupportStatus.LIGHT_MODE_ONLY -> cs.secondary
+                        SupportStatus.SHELL_OFFLINE -> cs.tertiary
+                        else -> cs.error
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -1120,6 +1151,7 @@ fun TextureTweakScreen(
                                     if (checked) buildSessionProfile(true)
                                     else sessionProfile.copy(enabled = false)
                                 )
+
                             },
                             colors = SwitchDefaults.colors(
                                 checkedTrackColor = cs.primary,
@@ -1127,18 +1159,10 @@ fun TextureTweakScreen(
                             )
                         )
                     }
-                    if (sessionProfile.enabled && !gameTurboActive) {
-                        Text(
-                            "Game Turbo belum aktif, jadi game tidak terdeteksi otomatis. " +
-                                "Aktifkan izin tampil di atas aplikasi lain lalu nyalakan Game Turbo.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.error
-                        )
-                    }
+
                     Text(
-                        "Dibuka lewat Game Space: setelan terpasang sebelum game mulai. " +
-                            "Dibuka dari luar aplikasi: terpasang setelah game terdeteksi, " +
-                            "jadi sebagian game perlu ditutup lalu dibuka sekali lagi.",
+                        "Saat game dibuka lewat GAME PRIME, setelan dipasang sebelum game mulai " +
+                            "dan dikembalikan otomatis saat sesi GAME PRIME ditutup.",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant
                     )
@@ -1169,7 +1193,9 @@ fun TextureTweakScreen(
                                     lodBias = expected.lodBias,
                                     renderScale = expected.renderScale,
                                     expectActive = enableForTargetGame && expected.isNonDefault,
-                                    runShell = executeShellAndGetOutput
+                                    runShell = executeShellAndGetOutput,
+                                    sharpPixel = expected.sharpPixel,
+                                    hardMipBoundary = expected.hardMipBoundary
                                 )
                                 isVerifying = false
                             }
@@ -1254,10 +1280,10 @@ fun TextureTweakScreen(
             // Banner Status GPU / Kompatibilitas
             compatInfo?.let { info ->
                 if (info.status != SupportStatus.FULL_SUPPORT) {
-                    val bannerColor = if (info.status == SupportStatus.LIGHT_MODE_ONLY) {
-                        cs.secondary
-                    } else {
-                        cs.error
+                    val bannerColor = when (info.status) {
+                        SupportStatus.LIGHT_MODE_ONLY -> cs.secondary
+                        SupportStatus.SHELL_OFFLINE -> cs.tertiary
+                        else -> cs.error
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -1616,6 +1642,7 @@ fun TextureTweakScreen(
                                     if (checked) buildSessionProfile(true)
                                     else sessionProfile.copy(enabled = false)
                                 )
+
                             },
                             colors = SwitchDefaults.colors(
                                 checkedTrackColor = cs.primary,
@@ -1623,18 +1650,10 @@ fun TextureTweakScreen(
                             )
                         )
                     }
-                    if (sessionProfile.enabled && !gameTurboActive) {
-                        Text(
-                            "Game Turbo belum aktif, jadi game tidak terdeteksi otomatis. " +
-                                "Aktifkan izin tampil di atas aplikasi lain lalu nyalakan Game Turbo.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.error
-                        )
-                    }
+
                     Text(
-                        "Dibuka lewat Game Space: setelan terpasang sebelum game mulai. " +
-                            "Dibuka dari luar aplikasi: terpasang setelah game terdeteksi, " +
-                            "jadi sebagian game perlu ditutup lalu dibuka sekali lagi.",
+                        "Saat game dibuka lewat GAME PRIME, setelan dipasang sebelum game mulai " +
+                            "dan dikembalikan otomatis saat sesi GAME PRIME ditutup.",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant
                     )
@@ -1665,7 +1684,9 @@ fun TextureTweakScreen(
                                     lodBias = expected.lodBias,
                                     renderScale = expected.renderScale,
                                     expectActive = enableForTargetGame && expected.isNonDefault,
-                                    runShell = executeShellAndGetOutput
+                                    runShell = executeShellAndGetOutput,
+                                    sharpPixel = expected.sharpPixel,
+                                    hardMipBoundary = expected.hardMipBoundary
                                 )
                                 isVerifying = false
                             }
@@ -1756,11 +1777,24 @@ fun TextureTweakScreen(
                         sharpPixel = false
                         hardMipBoundary = false
                         selectedScale = LightModeScale.NORMAL
-                        activePreset = "Kustom"
+                        activePreset = "Asli"
+                        verifyResult = null
+                        if (sessionProfile.enabled) {
+                            onSessionProfileChange(sessionProfile.copy(enabled = false))
+                        }
                         val resetCmds = if (canUseTexture) {
-                            TextureTweakManager.buildTextureCommands(selectedPackages, 0f, false, false, 1.0f)
-                        } else {
+                            TextureTweakManager.buildTextureCommands(
+                                packageNames = selectedPackages,
+                                lodBias = 0f,
+                                sharpPixel = false,
+                                hardMipBoundary = false,
+                                renderScale = 1.0f,
+                                includeLightMode = canUseLight
+                            )
+                        } else if (canUseLight) {
                             TextureTweakManager.buildLightModeCommands(selectedPackages, 1.0f)
+                        } else {
+                            emptyList()
                         }
                         onExecuteShellCommands(resetCmds, false)
                     },
@@ -1784,7 +1818,7 @@ fun TextureTweakScreen(
                     onClick = {
                         val cmds = if (!canUseTexture || selectedTab == 1) {
                             // Khusus GPU Mali / Mode Ringan: hanya jalankan downscale resolusi game
-                            val scale = if (enableForTargetGame) selectedScale.scaleFactor else 1.0f
+                            val scale = if (enableForTargetGame && canUseLight) selectedScale.scaleFactor else 1.0f
                             TextureTweakManager.buildLightModeCommands(selectedPackages, scale)
                         } else {
                             val effectiveLevel = if (enableForTargetGame) currentLevel else TextureLevel.ASLI
@@ -1793,10 +1827,13 @@ fun TextureTweakScreen(
                                 lodBias = effectiveLevel.lodBias,
                                 sharpPixel = enableForTargetGame && sharpPixel,
                                 hardMipBoundary = enableForTargetGame && hardMipBoundary,
-                                renderScale = if (enableForTargetGame) selectedScale.scaleFactor else 1.0f
+                                renderScale = if (enableForTargetGame && canUseLight) selectedScale.scaleFactor else 1.0f,
+                                includeLightMode = canUseLight
                             )
                         }
-                        onExecuteShellCommands(cmds, true)
+                        val forceStopCmds = TextureTweakManager.sanitizePackages(selectedPackages)
+                            .map { "am force-stop $it 2>/dev/null || pkill -f $it 2>/dev/null || true" }
+                        onExecuteShellCommands(cmds + forceStopCmds, true)
                         if (sessionProfile.enabled) onSessionProfileChange(buildSessionProfile(true))
                     },
                     enabled = isCurrentTabAllowed,

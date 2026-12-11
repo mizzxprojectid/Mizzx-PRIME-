@@ -14,6 +14,8 @@ import com.example.optimizer.TouchBoostConfig
 import com.example.overlay.FpsSourceMode
 import com.example.smartdpi.SmartDpiResolutionEngine
 import com.example.smartdpi.SmartSwitchProfile
+import com.example.tweak.NonRootGamingProfile
+import com.example.tweak.RootGamingProfile
 import com.example.tweak.TextureSessionProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -96,7 +98,9 @@ data class WirelessPreferences(
     val touchBoost: TouchBoostConfig = TouchBoostConfig(),
     val frozenPackages: Set<String> = emptySet(),
     val gamingDnsPreset: GamingDnsPreset = GamingDnsPreset.AUTO,
-    val textureSession: TextureSessionProfile = TextureSessionProfile()
+    val textureSession: TextureSessionProfile = TextureSessionProfile(),
+    val rootGaming: RootGamingProfile = RootGamingProfile(),
+    val nonRootGaming: NonRootGamingProfile = NonRootGamingProfile()
 )
 
 class PreferencesManager(private val context: Context) {
@@ -134,6 +138,8 @@ class PreferencesManager(private val context: Context) {
         val FROZEN_PACKAGES = stringSetPreferencesKey("frozen_packages")
         val GAMING_DNS_PRESET = stringPreferencesKey("gaming_dns_preset")
         val TEXTURE_SESSION = stringPreferencesKey("texture_session_profile")
+        val ROOT_GAMING_PROFILE = stringPreferencesKey("root_gaming_profile")
+        val NON_ROOT_GAMING_PROFILE = stringPreferencesKey("non_root_gaming_profile")
         val SYSTEM_PERFORMANCE_SCRIPTS_SEEDED =
             booleanPreferencesKey("system_performance_scripts_seeded_v1")
     }
@@ -170,6 +176,18 @@ class PreferencesManager(private val context: Context) {
                 graphicsProfilesJson.decodeFromString<TextureSessionProfile>(encoded)
             }.getOrDefault(TextureSessionProfile())
         } ?: TextureSessionProfile()
+
+        val rootGaming = prefs[Keys.ROOT_GAMING_PROFILE]?.let { encoded ->
+            runCatching {
+                graphicsProfilesJson.decodeFromString<RootGamingProfile>(encoded)
+            }.getOrDefault(RootGamingProfile())
+        } ?: RootGamingProfile()
+
+        val nonRootGaming = prefs[Keys.NON_ROOT_GAMING_PROFILE]?.let { encoded ->
+            runCatching {
+                graphicsProfilesJson.decodeFromString<NonRootGamingProfile>(encoded)
+            }.getOrDefault(NonRootGamingProfile())
+        } ?: NonRootGamingProfile()
 
         WirelessPreferences(
             darkTheme = prefs[Keys.DARK_THEME] ?: true,
@@ -208,7 +226,9 @@ class PreferencesManager(private val context: Context) {
             ),
             frozenPackages = prefs[Keys.FROZEN_PACKAGES] ?: emptySet(),
             gamingDnsPreset = dnsPreset,
-            textureSession = textureSession
+            textureSession = textureSession,
+            rootGaming = rootGaming,
+            nonRootGaming = nonRootGaming
         )
     }
 
@@ -344,6 +364,18 @@ class PreferencesManager(private val context: Context) {
     suspend fun setTextureSession(profile: TextureSessionProfile) {
         context.shellBridgeDataStore.edit {
             it[Keys.TEXTURE_SESSION] = graphicsProfilesJson.encodeToString(profile)
+        }
+    }
+
+    suspend fun setRootGamingProfile(profile: RootGamingProfile) {
+        context.shellBridgeDataStore.edit {
+            it[Keys.ROOT_GAMING_PROFILE] = graphicsProfilesJson.encodeToString(profile)
+        }
+    }
+
+    suspend fun setNonRootGamingProfile(profile: NonRootGamingProfile) {
+        context.shellBridgeDataStore.edit {
+            it[Keys.NON_ROOT_GAMING_PROFILE] = graphicsProfilesJson.encodeToString(profile)
         }
     }
 

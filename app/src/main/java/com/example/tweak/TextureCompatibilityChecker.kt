@@ -7,6 +7,7 @@ import android.os.Build
 enum class SupportStatus {
     FULL_SUPPORT,      // GPU Adreno (Android 11+) -> Tekstur & Mode Ringan terbuka
     LIGHT_MODE_ONLY,   // GPU Mali / Non-Adreno (Android 12+) -> Otomatis ke Mode Ringan
+    SHELL_OFFLINE,     // Shizuku / Wireless ADB belum terhubung -> GPU belum terdeteksi
     UNSUPPORTED        // Perangkat lama tanpa dukungan keduanya
 }
 
@@ -42,10 +43,38 @@ object TextureCompatibilityChecker {
             .orEmpty()
         val combinedGpu = "$eglProp $glesInfo".trim()
 
+        // 2. Cek dukungan Mode Ringan (Android 12+ / API 31+)
+        val supportsDownscale = sdk >= Build.VERSION_CODES.S
+
+        // Jika shell belum terhubung (output GPU kosong), jangan langsung mengunci tab Tekstur sebagai Non-Adreno.
+        if (combinedGpu.isBlank()) {
+            return if (sdk >= Build.VERSION_CODES.R || supportsDownscale) {
+                DeviceTweakCompatibility(
+                    status = SupportStatus.SHELL_OFFLINE,
+                    sdkVersion = sdk,
+                    gpuRenderer = "Belum terdeteksi",
+                    canUseTextureTweak = sdk >= Build.VERSION_CODES.R,
+                    canUseLightMode = supportsDownscale,
+                    statusTitle = "Menunggu Koneksi Shell",
+                    statusMessage = "Hubungkan Shizuku atau Wireless ADB untuk mendeteksi GPU (Adreno/Mali) dan menerapkan pengaturan."
+                )
+            } else {
+                DeviceTweakCompatibility(
+                    status = SupportStatus.UNSUPPORTED,
+                    sdkVersion = sdk,
+                    gpuRenderer = "Unknown",
+                    canUseTextureTweak = false,
+                    canUseLightMode = false,
+                    statusTitle = "Tidak Didukung Perangkat",
+                    statusMessage = "Membutuhkan GPU Adreno (Android 11+) untuk tekstur kotak atau Android 12+ untuk Mode Ringan."
+                )
+            }
+        }
+
         val isAdreno = combinedGpu.contains("adreno", ignoreCase = true)
         val isMali = combinedGpu.contains("mali", ignoreCase = true)
 
-        // 2. Cek keberadaan driver ANGLE (info saja, bukan penentu utama):
+        // 3. Cek keberadaan driver ANGLE (info saja, bukan penentu utama):
         //    PackageManager -> pm list packages (tanpa pipe) -> file .so di folder egl sistem
         val hasAnglePm = KNOWN_ANGLE_PACKAGES.any { isPackageInstalled(context.packageManager, it) }
         val hasAnglePmShell = !hasAnglePm &&
@@ -54,9 +83,6 @@ object TextureCompatibilityChecker {
                 runShell("ls /vendor/lib64/egl /system/lib64/egl 2>/dev/null")
                     .contains("angle", ignoreCase = true)
         val hasAngle = hasAnglePm || hasAnglePmShell || hasAngleLib
-
-        // 3. Cek dukungan Mode Ringan (Android 12+ / API 31+)
-        val supportsDownscale = sdk >= Build.VERSION_CODES.S
 
         // 4. Penentuan status: isAdreno (Android 11+) adalah penentu utama
         return when {
@@ -71,7 +97,7 @@ object TextureCompatibilityChecker {
                     statusMessage = if (hasAngle) {
                         "GPU Adreno & driver ANGLE terdeteksi. Fitur tekstur kotak-kotak siap digunakan."
                     } else {
-                        "GPU Adreno terdeteksi. Siap menerapkan modifikasi tekstur."
+                        "GPU Adreno terdeteksi, namun driver ANGLE belum ditemukan di sistem; efek tekstur kotak mungkin tidak aktif di beberapa ROM."
                     }
                 )
             }
