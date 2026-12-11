@@ -48,6 +48,9 @@ data class LicensePackagesRoute(val highlightTier: String? = null)
 @Serializable
 data object WirelessRoute
 
+@Serializable
+data object StandardSuiteRoute
+
 enum class TopLevelDestination(
     val route: Any,
     val label: String,

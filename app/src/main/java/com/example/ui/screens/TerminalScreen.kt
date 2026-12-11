@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.adb.AdbConnectionState
 import com.example.data.ExecutionBackend
+import com.example.gamespace.RootAccessManager
 import com.example.shizuku.ShizukuStatus
 import com.example.ui.TerminalLine
 import com.example.ui.theme.MonoFontFamily
@@ -134,14 +135,20 @@ fun TerminalScreen(
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Spacer(Modifier.width(8.dp))
+                    val termCtx = androidx.compose.ui.platform.LocalContext.current
+                    val rootReady = RootAccessManager.isRootActive(termCtx)
                     val adbReady = connectionState is AdbConnectionState.Connected
                     val shizukuReady = shizukuStatus.isReady
                     val engineBadge = when {
+                        executionBackend == ExecutionBackend.ROOT && rootReady -> "Root (su)"
                         executionBackend == ExecutionBackend.ADB_WIRELESS && adbReady -> "ADB TLS"
                         executionBackend == ExecutionBackend.SHIZUKU && shizukuReady -> "Shizuku"
+                        executionBackend == ExecutionBackend.AUTO && rootReady -> "Root (su)"
                         executionBackend == ExecutionBackend.AUTO && adbReady -> "ADB TLS"
                         shizukuReady -> "Shizuku"
                         adbReady -> "ADB TLS"
+                        rootReady -> "Root (su)"
+                        executionBackend == ExecutionBackend.ROOT -> "Root (su)"
                         executionBackend == ExecutionBackend.ADB_WIRELESS -> "ADB TLS"
                         executionBackend == ExecutionBackend.SHIZUKU -> "Shizuku"
                         else -> "Offline"

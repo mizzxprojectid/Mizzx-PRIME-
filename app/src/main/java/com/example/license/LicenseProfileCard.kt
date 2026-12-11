@@ -56,7 +56,11 @@ import java.util.TimeZone
  * otomatis menampilkan layar aktivasi (tidak perlu restart).
  */
 @Composable
-fun LicenseProfileCard(modifier: Modifier = Modifier) {
+fun LicenseProfileCard(
+    modifier: Modifier = Modifier,
+    onStopAllFeatures: () -> Unit = {},
+    onNavigateToProducts: () -> Unit = {}
+) {
     val context = LocalContext.current
     val manager = remember { LicenseManager.get(context) }
     val state by manager.state.collectAsState()
@@ -178,6 +182,7 @@ fun LicenseProfileCard(modifier: Modifier = Modifier) {
                 TextButton(
                     onClick = {
                         showConfirm = false
+                        onStopAllFeatures()
                         manager.deactivate()
                     },
                     modifier = Modifier.testTag("license_confirm_deactivate_button")

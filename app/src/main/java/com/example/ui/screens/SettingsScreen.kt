@@ -180,7 +180,7 @@ fun SettingsScreen(
                                 drawLogo(c = center, r = size.minDimension * 0.44f)
                             }
                             Text(
-                                text = "By mizzxproject.id",
+                                text = "By Mizzx Project",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -539,6 +539,7 @@ fun SettingsScreen(
                                             ExecutionBackend.AUTO -> "Otomatis"
                                             ExecutionBackend.ADB_WIRELESS -> "ADB WiFi"
                                             ExecutionBackend.SHIZUKU -> "Shizuku"
+                                            ExecutionBackend.ROOT -> "Root (su)"
                                         },
                                         maxLines = 1,
                                         softWrap = false,
@@ -721,7 +722,7 @@ fun SettingsScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Mizzx PRIME+ v1.0",
+                                text = "Mizzx PRIME+ v1.1",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )

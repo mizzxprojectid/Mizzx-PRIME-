@@ -56,11 +56,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,6 +88,7 @@ import com.example.license.LicenseTier
 import com.example.prime.PrimeIntroActivity
 import com.example.prime.PrimeSwitch
 import com.example.prime.SoundFx
+import com.example.gamespace.RootAccessManager
 import com.example.shizuku.ShizukuStatus
 import com.example.ui.theme.ApexEmerald
 import com.example.ui.theme.ApexEmeraldBright
@@ -115,6 +118,7 @@ fun ConnectScreen(
     keyFingerprint: String? = null,
     onDisconnectAdb: () -> Unit = {},
     onSendPairingNotification: () -> Unit = {},
+    onOpenStandardSuite: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val statusText = when {
@@ -128,20 +132,34 @@ fun ConnectScreen(
         !shizukuStatus.isInstalled -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.tertiary
     }
+    val rootContext = androidx.compose.ui.platform.LocalContext.current
+    val rootScope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { RootAccessManager.init(rootContext) }
+    val rootActive by RootAccessManager.isActivated.collectAsStateWithLifecycle()
+    val rootChecking by RootAccessManager.isChecking.collectAsStateWithLifecycle()
+    val rootError by RootAccessManager.lastError.collectAsStateWithLifecycle()
+
     val shizukuActive = shizukuStatus.isReady
     val wirelessActive = wirelessConnectionState is AdbConnectionState.Connected
-    val connectionLevel = (if (shizukuActive) 1 else 0) + (if (wirelessActive) 1 else 0)
+    val connectionLevel = if (rootActive) {
+        3
+    } else {
+        (if (shizukuActive) 1 else 0) + (if (wirelessActive) 1 else 0)
+    }
     val levelTitle = when (connectionLevel) {
-        2 -> "Dual Engine • Maksimal"
+        3 -> "Root Superuser (su) • Level 3"
+        2 -> "Dual Engine • Shizuku + ADB"
         1 -> "Aktif (${if (shizukuActive) "Shizuku" else "ADB Nirkabel"})"
         else -> "Siaga • Belum Terhubung"
     }
     val levelDesc = when (connectionLevel) {
-        2 -> "Shizuku dan Debug Nirkabel aktif bersamaan. Jalur shell & optimasi berada di level maksimal."
-        1 -> "Satu jalur aktif dan siap menjalankan shell. Aktifkan keduanya untuk mencapai Level 2."
-        else -> "Aktifkan Shizuku atau Debug Nirkabel untuk membuka fitur shell, optimasi, dan telemetri sistem."
+        3 -> "Akses Root (su) aktif di Level 3. Semua fitur kernel, CPU/GPU governor, Drop RAM, dan optimasi penuh terbuka."
+        2 -> "Shizuku dan Debug Nirkabel aktif bersamaan. Aktivasi Root (su) untuk naik ke Level 3."
+        1 -> "Satu jalur non-root aktif. Aktifkan Shizuku + ADB untuk Level 2, atau aktivasi Root untuk Level 3."
+        else -> "Aktifkan Shizuku / ADB Nirkabel (LV 1–2) atau Aktivasi Root (LV 3) untuk membuka kontrol sistem penuh."
     }
     val levelColor = when (connectionLevel) {
+        3 -> Color(0xFFF4B860)
         2 -> MaterialTheme.colorScheme.primary
         1 -> MaterialTheme.colorScheme.secondary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -399,6 +417,46 @@ fun ConnectScreen(
                 }
             }
 
+            // Menu Khusus Key Standard
+            item {
+                val stdCyan = Color(0xFF38BDF8)
+                PrimeCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accent = stdCyan
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Standard Suite",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Menu khusus Key Standard: Paket Esports, Auto-DNS Tercepat & Ultra Touch.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Button(
+                            onClick = onOpenStandardSuite,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = stdCyan,
+                                contentColor = Color(0xFF031824)
+                            )
+                        ) {
+                            Text("Buka", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
             // 3. Bridge & Level Koneksi Deck
             item {
                 PrimeSectionTitle(
@@ -446,7 +504,7 @@ fun ConnectScreen(
                                     border = BorderStroke(1.dp, levelColor.copy(alpha = 0.35f))
                                 ) {
                                     Text(
-                                        text = "LV $connectionLevel / 2",
+                                        text = "LV $connectionLevel / 3",
                                         color = levelColor,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
@@ -469,7 +527,7 @@ fun ConnectScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            repeat(2) { step ->
+                            repeat(3) { step ->
                                 val active = step < connectionLevel
                                 Box(
                                     modifier = Modifier
@@ -532,6 +590,75 @@ fun ConnectScreen(
                                 dotColor = wirelessColor,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+
+                        // Tile & Tombol Aktivasi Root (Level 3)
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (rootActive) Color(0xFFF4B860).copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (rootActive) Color(0xFFF4B860).copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Akses Root (Level 3)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = when {
+                                                rootChecking -> "Meminta izin superuser (su)..."
+                                                rootActive -> "Aktif • Fitur Root & Kernel Terbuka"
+                                                else -> "Wajib aktivasi dulu untuk memakai fitur Root"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (rootActive) Color(0xFFF4B860) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (rootActive) {
+                                        OutlinedButton(
+                                            onClick = { RootAccessManager.deactivateRoot(rootContext) },
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                                        ) {
+                                            Text("Matikan", fontWeight = FontWeight.SemiBold)
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = { rootScope.launch { RootAccessManager.activateRoot(rootContext) } },
+                                            enabled = !rootChecking,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFFF4B860),
+                                                contentColor = Color(0xFF1A1204)
+                                            )
+                                        ) {
+                                            Text(
+                                                if (rootChecking) "Memeriksa..." else "Aktivasi Root",
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                                rootError?.let { errMsg ->
+                                    Text(
+                                        text = errMsg,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
                         }
 
                         // Kontrol Shizuku (compact side-by-side when action needed)

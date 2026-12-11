@@ -20,6 +20,7 @@ import com.example.adb.PairingNotificationHelper
 import com.example.adb.ShellStreamEvent
 import com.example.data.BenchmarkResultEntity
 import com.example.data.ExecutionBackend
+import com.example.gamespace.RootAccessManager
 import com.example.data.ExecutionLogEntity
 import com.example.data.GameGraphicsSettings
 import com.example.data.GamePerformanceProfile
@@ -1234,12 +1235,16 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         val preferred = preferences.value.executionBackend
         val adbReady = connectionState.value is AdbConnectionState.Connected
         val shizukuReady = shizukuStatus.value.isReady
+        val rootReady = RootAccessManager.isRootActive(getApplication())
         return when {
+            preferred == ExecutionBackend.ROOT && rootReady -> ExecutionBackend.ROOT
             preferred == ExecutionBackend.ADB_WIRELESS && adbReady -> ExecutionBackend.ADB_WIRELESS
             preferred == ExecutionBackend.SHIZUKU && shizukuReady -> ExecutionBackend.SHIZUKU
+            preferred == ExecutionBackend.AUTO && rootReady -> ExecutionBackend.ROOT
             preferred == ExecutionBackend.AUTO && adbReady -> ExecutionBackend.ADB_WIRELESS
             shizukuReady -> ExecutionBackend.SHIZUKU
             adbReady -> ExecutionBackend.ADB_WIRELESS
+            rootReady -> ExecutionBackend.ROOT
             preferred != ExecutionBackend.AUTO -> preferred
             else -> ExecutionBackend.SHIZUKU
         }
@@ -1252,6 +1257,8 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             val status = shizukuStatus.value
             if (status.isReady) "Shizuku (${status.privilegeLabel})" else "Shizuku Belum Siap"
         }
+        ExecutionBackend.ROOT ->
+            if (RootAccessManager.isRootActive(getApplication())) "Root (su)" else "Root Belum Diaktivasi"
         ExecutionBackend.AUTO -> "Backend otomatis"
     }
 
@@ -1259,6 +1266,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         when (backend) {
             ExecutionBackend.ADB_WIRELESS -> adbClient.executeScript(scriptContent)
             ExecutionBackend.SHIZUKU -> shizukuManager.executeScript(scriptContent)
+            ExecutionBackend.ROOT -> RootAccessManager.runScriptFlow(getApplication(), scriptContent)
             ExecutionBackend.AUTO -> streamScript(scriptContent, resolveActiveBackend())
         }
 
@@ -1266,6 +1274,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         when (backend) {
             ExecutionBackend.ADB_WIRELESS -> adbClient.executeCommand(command)
             ExecutionBackend.SHIZUKU -> shizukuManager.executeCommand(command)
+            ExecutionBackend.ROOT -> RootAccessManager.runCommandFlow(getApplication(), command)
             ExecutionBackend.AUTO -> streamCommand(command, resolveActiveBackend())
         }
 

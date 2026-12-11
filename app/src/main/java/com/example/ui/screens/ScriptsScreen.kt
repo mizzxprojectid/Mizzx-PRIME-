@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -70,7 +71,19 @@ import com.example.data.LoadedShellCandidate
 import com.example.data.ScriptCategory
 import com.example.data.ShellLoadResult
 import com.example.data.ShellScriptEntity
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.adb.ShellStreamEvent
+import com.example.gamespace.RootAccessManager
+import com.example.gamespace.RootModuleInfo
+import com.example.gamespace.RootModuleManager
 import com.example.ui.theme.MonoFontFamily
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,6 +114,57 @@ fun ScriptsScreen(
     var selectedCategory by rememberSaveable { mutableStateOf<ScriptCategory?>(null) }
     var editingScript by remember { mutableStateOf<ShellScriptEntity?>(null) }
     var showEditorSheet by rememberSaveable { mutableStateOf(false) }
+
+    val rootContext = LocalContext.current
+    val rootScope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { RootAccessManager.init(rootContext) }
+    val rootActive by RootAccessManager.isActivated.collectAsStateWithLifecycle()
+    var rootManagerName by remember { mutableStateOf("Root") }
+    var rootModules by remember { mutableStateOf<List<RootModuleInfo>>(emptyList()) }
+    var loadingRootModules by remember { mutableStateOf(false) }
+    var showRootInstallDialog by remember { mutableStateOf(false) }
+    var rootInstallLog by remember { mutableStateOf("") }
+    var rootInstalling by remember { mutableStateOf(false) }
+    var rootInstallSuccess by remember { mutableStateOf(false) }
+
+    LaunchedEffect(rootActive) {
+        if (rootActive) {
+            loadingRootModules = true
+            rootManagerName = RootModuleManager.detectManagerName(rootContext)
+            rootModules = RootModuleManager.listModules(rootContext)
+            loadingRootModules = false
+        } else {
+            rootModules = emptyList()
+        }
+    }
+
+    val openRootModuleZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            showRootInstallDialog = true
+            rootInstallLog = "Menyiapkan pemasangan module root...\n"
+            rootInstalling = true
+            rootInstallSuccess = false
+            rootScope.launch {
+                RootModuleManager.installModuleZip(rootContext, uri).collect { ev ->
+                    when (ev) {
+                        is ShellStreamEvent.Stdout -> rootInstallLog += ev.text
+                        is ShellStreamEvent.Stderr -> rootInstallLog += ev.text
+                        is ShellStreamEvent.Info -> rootInstallLog += ev.text + "\n"
+                        is ShellStreamEvent.Completed -> {
+                            rootInstalling = false
+                            rootInstallSuccess = ev.exitCode == 0
+                            rootInstallLog += "\n[Selesai • exit=${ev.exitCode}]\n"
+                            if (ev.exitCode == 0) {
+                                rootModules = RootModuleManager.listModules(rootContext)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     val openZipPackagesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -288,6 +352,160 @@ fun ScriptsScreen(
                     }
                 }
 
+                // Kartu Pasang Module Root (Magisk / KernelSU / APatch)
+                item {
+                    val goldAccent = Color(0xFFF4B860)
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            if (rootActive) goldAccent.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                        ),
+                        shape = MaterialTheme.shapes.large
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Module Root (Magisk / KSU / APatch)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (rootActive) {
+                                            "Engine: $rootManagerName • ${rootModules.size} module terpasang"
+                                        } else {
+                                            "Terkunci • Aktivasi Root (Level 3) di menu Home dulu"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (rootActive) goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (rootActive) goldAccent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, if (rootActive) goldAccent.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                                ) {
+                                    Text(
+                                        text = if (rootActive) "LV 3" else "LOCKED",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (rootActive) goldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        if (rootActive) {
+                                            openRootModuleZipLauncher.launch(
+                                                arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
+                                            )
+                                        }
+                                    },
+                                    enabled = rootActive && !rootInstalling,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = goldAccent,
+                                        contentColor = Color(0xFF1A1204)
+                                    ),
+                                    modifier = Modifier.weight(1.3f)
+                                ) {
+                                    Icon(Icons.Filled.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Pasang Module (.zip)", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        rootScope.launch {
+                                            loadingRootModules = true
+                                            rootModules = RootModuleManager.listModules(rootContext)
+                                            loadingRootModules = false
+                                        }
+                                    },
+                                    enabled = rootActive && !loadingRootModules,
+                                    modifier = Modifier.weight(0.8f)
+                                ) {
+                                    Text(if (loadingRootModules) "Muat..." else "Refresh", maxLines = 1)
+                                }
+                            }
+
+                            if (rootActive && rootModules.isNotEmpty()) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                rootModules.forEach { mod ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = mod.name + if (mod.version.isNotBlank()) " (${mod.version})" else "",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = when {
+                                                    mod.pendingRemove -> "Ditandai hapus saat reboot"
+                                                    mod.author.isNotBlank() -> "Oleh ${mod.author}"
+                                                    else -> mod.id
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (mod.pendingRemove) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Switch(
+                                                checked = mod.enabled,
+                                                onCheckedChange = { checked ->
+                                                    rootScope.launch {
+                                                        if (RootModuleManager.setModuleEnabled(rootContext, mod.id, checked)) {
+                                                            rootModules = RootModuleManager.listModules(rootContext)
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    rootScope.launch {
+                                                        if (RootModuleManager.toggleRemoveModule(rootContext, mod.id, !mod.pendingRemove)) {
+                                                            rootModules = RootModuleManager.listModules(rootContext)
+                                                        }
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.DeleteOutline,
+                                                    contentDescription = "Hapus module",
+                                                    tint = if (mod.pendingRemove) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (builtinPresets.isNotEmpty()) {
                     item {
                         Text(
@@ -395,6 +613,66 @@ fun ScriptsScreen(
             onSetAllSelected = onSetAllLoadedCandidatesSelected,
             onConfirm = onConfirmLoadedShell,
             onDismiss = onDismissLoadedShell
+        )
+    }
+
+    if (showRootInstallDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!rootInstalling) showRootInstallDialog = false },
+            title = {
+                Text(
+                    text = if (rootInstalling) "Memasang Module Root..." else if (rootInstallSuccess) "Module Terpasang" else "Instalasi Selesai",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
+                    ) {
+                        Text(
+                            text = rootInstallLog,
+                            style = TextStyle(fontFamily = MonoFontFamily, fontSize = 11.sp),
+                            modifier = Modifier
+                                .padding(10.dp)
+                                .verticalScroll(rememberScrollState())
+                        )
+                    }
+                    if (rootInstallSuccess) {
+                        Text(
+                            text = "Reboot perangkat agar module root aktif sepenuhnya.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (rootInstallSuccess && !rootInstalling) {
+                    Button(
+                        onClick = {
+                            showRootInstallDialog = false
+                            rootScope.launch { RootModuleManager.rebootDevice(rootContext) }
+                        }
+                    ) {
+                        Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Reboot")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showRootInstallDialog = false },
+                    enabled = !rootInstalling
+                ) {
+                    Text("Tutup")
+                }
+            }
         )
     }
 

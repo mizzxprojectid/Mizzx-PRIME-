@@ -30,7 +30,8 @@ private val Context.shellBridgeDataStore: DataStore<Preferences> by preferencesD
 enum class ExecutionBackend(val label: String) {
     AUTO("Otomatis"),
     ADB_WIRELESS("Wireless ADB"),
-    SHIZUKU("Shizuku")
+    SHIZUKU("Shizuku"),
+    ROOT("Root (su)")
 }
 
 @Serializable

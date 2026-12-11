@@ -13,8 +13,11 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
@@ -28,10 +31,13 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import android.widget.HorizontalScrollView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -63,11 +69,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Overlay GAME PRIME (Sidebar Edge ala ROG / Black Shark):
- * - Bilah tipis transparan di tepi kiri/kanan layar (auto-snap ke tepi saat digeser)
- * - Ketuk atau geser ke arah dalam layar untuk membuka Sidebar Gaming vertikal
- * - Memuat telemetri lengkap (FPS, CPU, GPU, RAM, Suhu, Baterai, Ping) serta kontrol
- *   RAM, Aim, DND, Hemat, Shot, DPI, Terminal mini, dan Keluar game.
+ * Overlay Gaming HUD Mizzx PRIME+ (mengikuti palet warna aplikasi: Dark Glass + Apex Emerald + Neon Cyan):
+ * - Saat diminimize: tampil sebagai pill mini mengambang (Ping | FPS | Baterai) yang bisa digeser.
+ * - Saat dibuka: menampilkan HUD Gaming lengkap (Top Banner, Left Sidebar, Performa + Sparkline Live,
+ *   Status Pill, Quick Tools Grid 2x3, Sub-panel Tools/Crosshair/DPI/Shell, dan Bottom Pill).
  */
 class OverlayService : Service() {
 
@@ -83,59 +88,92 @@ class OverlayService : Service() {
         private const val WARN_TEMP_C = 40f
         private const val HOT_TEMP_C = 42f
         private const val LOW_BATTERY = 15
-
         private const val MAX_OUTPUT_CHARS = 12_000
-        private val RED = Color.parseColor("#FF6B7A")
-        private val GOLD = Color.parseColor("#F4B860")
+
+        // Palet warna Mizzx PRIME+ (Apex Emerald + Neon Cyan + Prime Dark Glass)
+        private val EMERALD = Color.parseColor("#1EE6A3")
         private val CYAN = Color.parseColor("#38BDF8")
-        private val GREEN = Color.parseColor("#1EE6A3")
-        private val SIDEBAR_BG = Color.argb(236, 8, 14, 20)
-        private val HANDLE_BG = Color.argb(198, 8, 14, 20)
-        private val CARD_BG = Color.argb(208, 15, 25, 35)
-        private val FIELD_BG = Color.argb(204, 10, 17, 24)
-        private val CHIP_BG = Color.argb(214, 22, 36, 50)
+        private val GOLD = Color.parseColor("#F4B860")
+        private val RED = Color.parseColor("#FF6B7A")
+        private val TEXT_PRIMARY = Color.parseColor("#ECF4F8")
         private val MUTED = Color.parseColor("#8FA7B8")
+        private val GLASS_DARK = Color.argb(145, 8, 15, 22)
+        private val GLASS_CARD = Color.argb(135, 13, 24, 34)
+        private val GLASS_TILE = Color.argb(120, 17, 31, 44)
+        private val FIELD_BG = Color.argb(135, 9, 17, 25)
+        private val SCRIM_BG = Color.argb(45, 4, 9, 14)
+        private val BORDER_SOFT = Color.argb(125, 30, 230, 163)
+        private val BORDER_CYAN = Color.argb(120, 56, 189, 248)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var wm: WindowManager
-    private var root: LinearLayout? = null
-    private var edgeHandleView: LinearLayout? = null
-    private var edgeAccentBar: View? = null
-    private var edgeMiniFpsText: TextView? = null
+
+    // Window 1: Mini floating pill (saat diminimize)
+    private var miniRoot: LinearLayout? = null
+    private var miniParams: WindowManager.LayoutParams? = null
+    private var miniText: TextView? = null
+    private var miniDot: View? = null
+
+    // Window 2: Full Gaming HUD (saat dibuka)
+    private var hudRoot: FrameLayout? = null
+    private var hudTopBanner: LinearLayout? = null
+    private var hudLeftDock: LinearLayout? = null
+    private var launchIntroRoot: LinearLayout? = null
+    private var hudParams: WindowManager.LayoutParams? = null
     private var crosshairView: View? = null
 
-    @Volatile private var pingMs: Int? = null
-    private var params: WindowManager.LayoutParams? = null
-    private var keepScreenOn: Boolean = false
-    @Volatile private var dpiChangedInOverlay: Boolean = false
-    private var isDockedRight: Boolean = false
+    // Elemen HUD Dinamis
+    private var topStatusText: TextView? = null
+    private var toastBanner: LinearLayout? = null
+    private var perfFpsVal: TextView? = null
+    private var perfPingVal: TextView? = null
+    private var perfCpuVal: TextView? = null
+    private var perfRamVal: TextView? = null
+    private var perfTempVal: TextView? = null
+    private var perfGpuVal: TextView? = null
+    private var perfBatVal: TextView? = null
+    private var perfExtraBox: LinearLayout? = null
+    private var alertText: TextView? = null
+    private var sparklineView: SparklineGraphView? = null
 
-    private var dpiBarView: LinearLayout? = null
-    private var crosshairBarView: LinearLayout? = null
-    private var sideFlyout: LinearLayout? = null
-    private var sideTitleText: TextView? = null
-    private val sideMenuViews = LinkedHashMap<String, Pair<String, LinearLayout>>()
-    private val sideMenuButtons = LinkedHashMap<String, TextView>()
-    private var activeSideMenu: String? = null
-    private var termBoxView: LinearLayout? = null
+    // Panel navigasi kiri & konten kanan/tengah
+    private val navButtons = LinkedHashMap<String, TextView>()
+    private var activeNav: String = "beranda"
+    private var homePerfCard: LinearLayout? = null
+    private var homeQuickToolsCard: LinearLayout? = null
+    private var subPanelCard: LinearLayout? = null
+    private var subPanelTitle: TextView? = null
+    private var subPanelBody: LinearLayout? = null
 
-    private var statsText: TextView? = null
-    private var subStatsText: TextView? = null
+    // Kontrol Terminal mini
     private var statusLine: TextView? = null
-    private var panel: LinearLayout? = null
     private var outputText: TextView? = null
     private var outputScroll: ScrollView? = null
     private var input: EditText? = null
-    private var toggleBtn: TextView? = null
-    private var aimChip: TextView? = null
-    private var dndChip: TextView? = null
-    private var saverChip: TextView? = null
-    private var coolDownChip: TextView? = null
-    private var focusChip: TextView? = null
+    private var termBoxView: LinearLayout? = null
+
+    // Quick state chips
+    private var quickRamTile: TextView? = null
+    private var quickChTile: TextView? = null
+    private var quickCoolTile: TextView? = null
+    private var quickFocusTile: TextView? = null
+    private var quickSaverBtn: TextView? = null
+    private var quickFixLagBtn: TextView? = null
+    private var fixLagVvipActive = false
+    private var quickDndBtn: TextView? = null
+
+    @Volatile private var pingMs: Int? = null
+    private var keepScreenOn: Boolean = false
+    @Volatile private var dpiChangedInOverlay: Boolean = false
     private var coolDownActive = false
     private var focusAntiNotifActive = false
-    private var saverActive: Boolean = false
+    private var saverActive = false
+    private var autoCoolEnabled = true
+    private var autoCoolTriggered = false
+    private var singleGameFocusActive = false
+    private var lastFocusSweepMs = 0L
+    @Volatile private var renderScaleChanged = false
 
     private var shell: OverlayShell? = null
     private var fpsMonitor: FpsMonitor? = null
@@ -144,7 +182,6 @@ class OverlayService : Service() {
     private var runJob: Job? = null
 
     private val statsReader = OverlayStatsReader()
-    private var alertText: TextView? = null
     private var config = OverlayConfig()
     private var fps = 0
     private var fpsSource = "UI"
@@ -159,6 +196,7 @@ class OverlayService : Service() {
     private var sessionStartMs = 0L
     private var maxTempC = 0f
     private val fpsSamples = ArrayList<Int>()
+    private val sparkHistory = ArrayList<Int>()
     private var cpu: Int? = null
     private var gpu: Int? = null
     private var panelOpen = false
@@ -182,20 +220,22 @@ class OverlayService : Service() {
         }
 
         isRunning = true
-        if (i?.action == ACTION_REFRESH_CROSSHAIR && root != null) {
+        if (i?.action == ACTION_REFRESH_CROSSHAIR && miniRoot != null) {
             refreshCrosshairOverlay()
-            updateToggleChipStates()
+            updateToggleStates()
             return START_NOT_STICKY
         }
 
-        if (root == null) {
+        if (miniRoot == null) {
             sessionTs = i?.getLongExtra(EXTRA_SESSION_TS, 0L) ?: 0L
             gamePkg = i?.getStringExtra(EXTRA_GAME_PKG)
             keepScreenOn = i?.getBooleanExtra(EXTRA_KEEP_SCREEN_ON, false) ?: false
             sessionStartMs = System.currentTimeMillis()
             PrimeLive.clear()
             config = PrimeStore.loadOverlayConfig(this)
-            buildOverlay()
+            buildMiniPill()
+            buildHudOverlay()
+            showLaunchIntroBanner(gamePkg)
             applyAutoProfileIfEnabled(gamePkg)
             buildCrosshair()
             startMonitoring()
@@ -205,14 +245,12 @@ class OverlayService : Service() {
             val paths = i.getStringArrayExtra(EXTRA_SCRIPT_PATHS)?.toList().orEmpty()
             if (paths.isNotEmpty()) {
                 setPanelOpen(true)
-                termBoxView?.visibility = View.VISIBLE
+                selectNav("shell")
                 runScriptFiles(paths)
             }
         }
         return START_NOT_STICKY
     }
-
-    // ---------- Notifikasi foreground ----------
 
     private fun startAsForeground() {
         val nm = getSystemService(NotificationManager::class.java)
@@ -225,16 +263,16 @@ class OverlayService : Service() {
         val n = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, "gs")
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle("GAME PRIME • Edge Sidebar Aktif")
-                .setContentText("Geser bilah tepi di pinggir layar untuk membuka Game Sidebar")
+                .setContentTitle("Mizzx PRIME+ • Gaming HUD Aktif")
+                .setContentText("Ketuk pill mengambang untuk membuka Gaming HUD")
                 .addAction(Notification.Action.Builder(null, "Berhenti", stop).build())
                 .build()
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
                 .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle("GAME PRIME • Edge Sidebar Aktif")
-                .setContentText("Geser bilah tepi di pinggir layar untuk membuka Game Sidebar")
+                .setContentTitle("Mizzx PRIME+ • Gaming HUD Aktif")
+                .setContentText("Ketuk pill mengambang untuk membuka Gaming HUD")
                 .addAction(android.R.drawable.ic_media_play, "Berhenti", stop)
                 .build()
         }
@@ -245,723 +283,100 @@ class OverlayService : Service() {
         }
     }
 
-    // ---------- Pembuatan tampilan Edge Sidebar ----------
+    // ---------- Helpers UI ----------
 
     private fun effectiveDensity(): Float {
         val dm = resources.displayMetrics
         val shortSide = minOf(dm.widthPixels, dm.heightPixels).toFloat()
-        return (shortSide / 400f).coerceIn(0.65f, 3.2f)
+        return (shortSide / 400f).coerceIn(0.65f, 3.0f)
     }
 
     private fun dp(v: Int): Int = (v * effectiveDensity()).roundToInt().coerceAtLeast(1)
-
     private fun spPx(v: Float): Float = v * effectiveDensity()
 
-    private fun roundedBg(color: Int, radiusDp: Int, strokeColor: Int? = null): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(radiusDp).toFloat()
-            setColor(color)
-            if (strokeColor != null) setStroke(dp(1), strokeColor)
-        }
-
-    private fun buildEdgeSurfaceBg(expanded: Boolean): GradientDrawable {
-        val r = dp(if (expanded) 16 else 12).toFloat()
-        val radii = if (isDockedRight) {
-            floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
-        } else {
-            floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
-        }
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadii = radii
-            setColor(if (expanded) SIDEBAR_BG else HANDLE_BG)
-            setStroke(dp(1), if (expanded) Color.argb(195, 30, 230, 163) else Color.argb(205, 56, 189, 248))
-        }
+    private fun glassBg(
+        fillColor: Int = GLASS_DARK,
+        radiusDp: Int = 14,
+        strokeColor: Int? = BORDER_SOFT,
+        strokeDp: Int = 1
+    ): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(radiusDp).toFloat()
+        setColor(fillColor)
+        if (strokeColor != null) setStroke(dp(strokeDp), strokeColor)
     }
 
-    private fun chip(label: String, danger: Boolean = false, onClick: () -> Unit): TextView = TextView(this).apply {
+    private fun pillBtn(
+        label: String,
+        accent: Int = EMERALD,
+        bgColor: Int = GLASS_TILE,
+        onClick: () -> Unit
+    ): TextView = TextView(this).apply {
         text = label
-        setSingleLine(true)
-        ellipsize = TextUtils.TruncateAt.END
-        setTextColor(if (danger) RED else Color.parseColor("#ECF4F8"))
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10f))
+        setTextColor(TEXT_PRIMARY)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10.5f))
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
-        setPadding(dp(7), dp(6), dp(7), dp(6))
-        background = roundedBg(
-            CHIP_BG, 8,
-            if (danger) Color.argb(195, 255, 107, 122) else Color.argb(115, 65, 102, 130)
-        )
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        background = glassBg(bgColor, 10, Color.argb(110, Color.red(accent), Color.green(accent), Color.blue(accent)))
+        setPadding(dp(10), dp(7), dp(10), dp(7))
         setOnClickListener { onClick() }
     }
 
-    private fun sectionLabel(title: String): TextView = TextView(this).apply {
+    private fun tileBtn(
+        title: String,
+        accent: Int = EMERALD,
+        onClick: () -> Unit
+    ): TextView = TextView(this).apply {
         text = title
-        setTextColor(MUTED)
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9f))
+        setTextColor(TEXT_PRIMARY)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9.5f))
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(0, dp(6), 0, dp(3))
+        gravity = Gravity.CENTER
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        background = glassBg(GLASS_TILE, 12, Color.argb(115, Color.red(accent), Color.green(accent), Color.blue(accent)))
+        setPadding(dp(6), dp(10), dp(6), dp(10))
+        setOnClickListener { onClick() }
     }
 
-    private fun buildOverlay() {
+    private fun styleTile(v: TextView?, active: Boolean, accent: Int) {
+        v ?: return
+        val bg = if (active) Color.argb(56, Color.red(accent), Color.green(accent), Color.blue(accent)) else GLASS_TILE
+        val stroke = if (active) accent else Color.argb(95, Color.red(accent), Color.green(accent), Color.blue(accent))
+        v.background = glassBg(bg, 12, stroke)
+        v.setTextColor(if (active) accent else TEXT_PRIMARY)
+    }
+
+    // ---------- Window 1: Mini Floating Pill ----------
+
+    private fun buildMiniPill() {
         wm = getSystemService(WindowManager::class.java)
-        val ctx: Context = this
-
-        val rootView = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.TOP
-            background = buildEdgeSurfaceBg(expanded = false)
-            elevation = dp(12).toFloat()
-        }
-
-        // --- 1. Bilah Tepi Tipis (Collapsed Edge Handle ala ROG / Black Shark) ---
-        val handle = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(22), dp(76))
-            setPadding(dp(3), dp(8), dp(3), dp(8))
-        }
-        edgeHandleView = handle
-
-        val accentBar = View(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(3), dp(46))
-            background = roundedBg(GREEN, 4)
-        }
-        edgeAccentBar = accentBar
-
-        val miniFps = TextView(ctx).apply {
-            text = "⚡"
-            gravity = Gravity.CENTER
-            setTextColor(GREEN)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(8.5f))
-            typeface = Typeface.MONOSPACE
-            setTypeface(typeface, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(2) }
-        }
-        edgeMiniFpsText = miniFps
-
-        handle.addView(accentBar)
-        handle.addView(miniFps)
-        rootView.addView(handle)
-
-        // --- 2. Sidebar Gaming Vertikal (Expanded ROG / Black Shark Panel) ---
-        val sidebarWidth = dp(248)
-        val panelView = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(sidebarWidth, LinearLayout.LayoutParams.WRAP_CONTENT)
-            setPadding(dp(11), dp(10), dp(11), dp(10))
-            visibility = View.GONE
-        }
-
-        // Header Sidebar: Judul + Tombol Lipat (‹) + Tutup Overlay (×)
-        val headerRow = LinearLayout(ctx).apply {
+        val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = glassBg(GLASS_DARK, 18, BORDER_SOFT)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
         }
-        val headerTitle = TextView(ctx).apply {
-            text = "⚡ GAME PRIME"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(12f))
-            typeface = Typeface.DEFAULT_BOLD
-            setSingleLine(true)
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(EMERALD)
+            }
         }
-        val collapseChip = chip("‹") { setPanelOpen(false) }.apply {
-            setPadding(dp(9), dp(4), dp(9), dp(4))
-        }
-        toggleBtn = collapseChip
-        val closeChip = chip("×", danger = true) { stopSelf() }.apply {
-            setPadding(dp(9), dp(4), dp(9), dp(4))
-        }
-        headerRow.addView(headerTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        headerRow.addView(collapseChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        headerRow.addView(closeChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) })
-        panelView.addView(headerRow)
+        miniDot = dot
+        pill.addView(dot, LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(6) })
 
-        // Kartu Telemetri Real-Time
-        val telemetryCard = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg(CARD_BG, 10, Color.argb(110, 56, 189, 248))
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-        }
-        val stats = TextView(ctx).apply {
-            setTextColor(GREEN)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(config.textSizeSp.toFloat().coerceIn(9.5f, 12.5f)))
-            typeface = Typeface.MONOSPACE
-            setTypeface(typeface, Typeface.BOLD)
-            setSingleLine(true)
-            ellipsize = TextUtils.TruncateAt.END
-            text = "FPS -- • CPU -- • RAM --"
-        }
-        statsText = stats
-
-        val subStats = TextView(ctx).apply {
-            setTextColor(MUTED)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9f))
-            typeface = Typeface.MONOSPACE
-            setSingleLine(true)
-            ellipsize = TextUtils.TruncateAt.END
-            text = "GPU -- • --°C • PING --"
-            setPadding(0, dp(2), 0, 0)
-        }
-        subStatsText = subStats
-
-        val alert = TextView(ctx).apply {
-            setTextColor(GOLD)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9f))
-            typeface = Typeface.DEFAULT_BOLD
-            setSingleLine(true)
-            visibility = View.GONE
-            setPadding(0, dp(3), 0, 0)
-        }
-        alert.setOnClickListener { quickToggleCoolDown() }
-        alertText = alert
-
-        telemetryCard.addView(stats)
-        telemetryCard.addView(subStats)
-        telemetryCard.addView(alert)
-        panelView.addView(telemetryCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) })
-
-        // Tab Switcher ringkas (Kontrol | Tools | Shell) agar tidak penuh
-        val kontrolContainer = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.VISIBLE
-        }
-        val toolsContainer = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-        val shellContainer = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-
-        lateinit var tabKontrolBtn: TextView
-        lateinit var tabToolsBtn: TextView
-        lateinit var tabShellBtn: TextView
-
-        fun selectOverlayTab(index: Int) {
-            closeSideMenu()
-            kontrolContainer.visibility = if (index == 0) View.VISIBLE else View.GONE
-            toolsContainer.visibility = if (index == 1) View.VISIBLE else View.GONE
-            shellContainer.visibility = if (index == 2) View.VISIBLE else View.GONE
-            styleToggle(tabKontrolBtn, index == 0, GREEN)
-            styleToggle(tabToolsBtn, index == 1, CYAN)
-            styleToggle(tabShellBtn, index == 2, GOLD)
-            if (index != 2) setWindowFocusable(false)
-        }
-
-        val tabRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(7), 0, dp(2))
-        }
-        tabKontrolBtn = chip("Kontrol") { selectOverlayTab(0) }
-        tabToolsBtn = chip("Tools") { selectOverlayTab(1) }
-        tabShellBtn = chip("Shell") { selectOverlayTab(2) }
-        styleToggle(tabKontrolBtn, true, GREEN)
-        tabRow.addView(tabKontrolBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        tabRow.addView(tabToolsBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        tabRow.addView(tabShellBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        panelView.addView(tabRow)
-
-        val bodyScroll = ScrollView(ctx).apply {
-            isVerticalScrollBarEnabled = false
-        }
-        val bodyCol = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(6), 0, dp(2))
-        }
-
-        // ---------- TAB 1: KONTROL CEPAT ----------
-        val row1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        val aimBtn = chip("Aim") { quickToggleCrosshair() }
-        val dndBtn = chip("DND") { quickToggleDnd() }
-        aimChip = aimBtn
-        dndChip = dndBtn
-        row1.addView(chip("RAM") { quickCleanRam() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row1.addView(aimBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        row1.addView(dndBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        kontrolContainer.addView(row1)
-
-        val row2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        val saverBtn = chip("Hemat") { quickSaverProfile() }
-        saverChip = saverBtn
-        row2.addView(saverBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row2.addView(chip("Shot") { quickScreenshot() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        row2.addView(chip("Keluar", danger = true) { exitGame() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        kontrolContainer.addView(row2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
-
-        val row3 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        val coolBtn = chip("Adem") { quickToggleCoolDown() }
-        val focusBtn = chip("Fokus") { quickToggleFocusAntiNotif() }
-        coolDownChip = coolBtn
-        focusChip = focusBtn
-        row3.addView(coolBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row3.addView(focusBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        row3.addView(chip("Reset DNS") { quickResetDns() }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        kontrolContainer.addView(row3, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
-
-        val dpiToggle = chip("Atur DPI ▸") { toggleSideMenu("dpi") }
-        sideMenuButtons["dpi"] = dpiToggle
-        kontrolContainer.addView(dpiToggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
-
-        val chToggle = chip("Atur Crosshair ▸") { toggleSideMenu("crosshair") }
-        sideMenuButtons["crosshair"] = chToggle
-        kontrolContainer.addView(chToggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
-
-        bodyCol.addView(kontrolContainer)
-
-        // ---------- TAB 2: TOOLS GAMING (Semua fitur Tools kecuali Thermal Guard & Tekstur) ----------
-        val hyperBtn = chip("HyperBoost ▸") { toggleSideMenu("hyper") }
-        val artBtn = chip("ART ▸") { toggleSideMenu("art") }
-        val freezeBtn = chip("Freeze BG ▸") { toggleSideMenu("freeze") }
-        sideMenuButtons["hyper"] = hyperBtn
-        sideMenuButtons["art"] = artBtn
-        sideMenuButtons["freeze"] = freezeBtn
-
-        val boostToolsRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        boostToolsRow.addView(hyperBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        boostToolsRow.addView(artBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        boostToolsRow.addView(freezeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        toolsContainer.addView(boostToolsRow)
-
-                val sensiBtn = chip("Sensi X+Y ▸") { toggleSideMenu("sensi") }
-        val touchBtn = chip("Touch ▸") { toggleSideMenu("touch") }
-        val hzBtn = chip("Hz & Perf ▸") { toggleSideMenu("hz") }
-        sideMenuButtons["sensi"] = sensiBtn
-        sideMenuButtons["touch"] = touchBtn
-        sideMenuButtons["hz"] = hzBtn
-
-        val toolsRow2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        toolsRow2.addView(sensiBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        toolsRow2.addView(touchBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        toolsRow2.addView(hzBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        toolsContainer.addView(toolsRow2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
-
-        val dnsBtn = chip("DNS ▸") { toggleSideMenu("dns") }
-        val animBtn = chip("Anim ▸") { toggleSideMenu("anim") }
-        sideMenuButtons["dns"] = dnsBtn
-        sideMenuButtons["anim"] = animBtn
-
-        val toolsRow3 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        toolsRow3.addView(dnsBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        toolsRow3.addView(animBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
-        toolsContainer.addView(toolsRow3, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
-
-        bodyCol.addView(toolsContainer)
-
-        // ---------- TAB 3: SHELL / TERMINAL MINI ----------
-        val termBox = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.VISIBLE
-        }
-        termBoxView = termBox
-
-        val outTv = TextView(ctx).apply {
-            setTextColor(Color.parseColor("#F2F2F5"))
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9f))
-            typeface = Typeface.MONOSPACE
-            setTextIsSelectable(false)
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-        }
-        outputText = outTv
-        val scroll = ScrollView(ctx).apply {
-            background = roundedBg(FIELD_BG, 7, Color.argb(65, 255, 255, 255))
-            addView(outTv)
-        }
-        outputScroll = scroll
-        termBox.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(88)))
-
-        val cmdRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val cmdInput = EditText(ctx).apply {
-            hint = "perintah shell…"
-            setHintTextColor(MUTED)
-            setTextColor(Color.WHITE)
+        val tv = TextView(this).apply {
+            text = "MIZZX • -- FPS"
+            setTextColor(TEXT_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10.5f))
-            typeface = Typeface.MONOSPACE
-            setSingleLine(true)
-            imeOptions = EditorInfo.IME_ACTION_SEND
-            background = roundedBg(FIELD_BG, 7, Color.argb(85, 255, 255, 255))
-            setPadding(dp(7), dp(5), dp(7), dp(5))
-            setOnTouchListener { v, ev ->
-                if (ev.action == MotionEvent.ACTION_DOWN) setWindowFocusable(true)
-                v.onTouchEvent(ev)
-            }
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEND) {
-                    submitCommand()
-                    true
-                } else false
-            }
-        }
-        input = cmdInput
-        cmdRow.addView(cmdInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        cmdRow.addView(
-            chip("Run") { submitCommand() },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
-        )
-        cmdRow.addView(
-            chip("Stop", danger = true) { stopRunning() },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
-        )
-        termBox.addView(cmdRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
-
-        val statusTv = TextView(ctx).apply {
-            setTextColor(CYAN)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9f))
-            setSingleLine(true)
-            ellipsize = TextUtils.TruncateAt.END
-            text = "Siap"
-            setPadding(0, dp(5), 0, 0)
-        }
-        statusLine = statusTv
-
-        shellContainer.addView(termBox)
-        shellContainer.addView(statusTv)
-        bodyCol.addView(shellContainer)
-
-        bodyScroll.addView(bodyCol)
-        panelView.addView(bodyScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
-
-        panel = panelView
-        rootView.addView(panelView)
-
-        // --- 3. Sub-Menu Samping (Flyout untuk fitur dengan banyak opsi) ---
-        val flyoutView = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg(SIDEBAR_BG, 14, Color.argb(195, 56, 189, 248))
-            setPadding(dp(10), dp(9), dp(10), dp(10))
-            visibility = View.GONE
-        }
-        sideFlyout = flyoutView
-
-        val flyoutHeader = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val flyoutTitle = TextView(ctx).apply {
-            text = "Pengaturan"
-            setTextColor(CYAN)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f))
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             setSingleLine(true)
         }
-        sideTitleText = flyoutTitle
-        val flyoutClose = chip("×", danger = true) { closeSideMenu() }.apply {
-            setPadding(dp(8), dp(3), dp(8), dp(3))
-        }
-        flyoutHeader.addView(flyoutTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        flyoutHeader.addView(flyoutClose)
-        flyoutView.addView(flyoutHeader)
-
-        val flyoutScroll = ScrollView(ctx).apply {
-            isVerticalScrollBarEnabled = false
-        }
-        val flyoutBody = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-
-        fun addChipRow(parent: LinearLayout, items: List<Pair<String, () -> Unit>>, topDp: Int = 4) {
-            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            items.forEachIndexed { idx, (lbl, act) ->
-                row.addView(
-                    chip(lbl, onClick = act),
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (idx > 0) marginStart = dp(4)
-                    }
-                )
-            }
-            parent.addView(
-                row,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(topDp)
-                }
-            )
-        }
-
-        // Konten Flyout: Atur Crosshair
-        val chBar = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-        crosshairBarView = chBar
-        chBar.addView(sectionLabel("BENTUK RETICLE"))
-        addChipRow(chBar, listOf(
-            "Titik" to { updateOverlayCrosshair { it.copy(enabled = true, style = 0) } },
-            "Plus (+)" to { updateOverlayCrosshair { it.copy(enabled = true, style = 1) } },
-            "Lingkar" to { updateOverlayCrosshair { it.copy(enabled = true, style = 2) } }
-        ), topDp = 2)
-        addChipRow(chBar, listOf(
-            "Silang (✕)" to { updateOverlayCrosshair { it.copy(enabled = true, style = 3) } },
-            "T-Aim" to { updateOverlayCrosshair { it.copy(enabled = true, style = 4) } }
-        ))
-
-        chBar.addView(sectionLabel("UKURAN"))
-        addChipRow(chBar, listOf(
-            "Kecil" to { updateOverlayCrosshair { it.copy(enabled = true, sizeDp = 12) } },
-            "Sedang" to { updateOverlayCrosshair { it.copy(enabled = true, sizeDp = 18) } },
-            "Besar" to { updateOverlayCrosshair { it.copy(enabled = true, sizeDp = 26) } },
-            "XL" to { updateOverlayCrosshair { it.copy(enabled = true, sizeDp = 32) } }
-        ), topDp = 2)
-
-        chBar.addView(sectionLabel("TEBAL & KONTRAS"))
-        addChipRow(chBar, listOf(
-            "Tipis" to { updateOverlayCrosshair { it.copy(enabled = true, thicknessDp = 1) } },
-            "Normal" to { updateOverlayCrosshair { it.copy(enabled = true, thicknessDp = 2) } },
-            "Tebal" to { updateOverlayCrosshair { it.copy(enabled = true, thicknessDp = 3) } },
-            "Outline" to { updateOverlayCrosshair { it.copy(enabled = true, outlineEnabled = !it.outlineEnabled) } }
-        ), topDp = 2)
-
-        chBar.addView(sectionLabel("WARNA"))
-        addChipRow(chBar, listOf(
-            "Hijau" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#00FF88") } },
-            "Merah" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#FF3B30") } },
-            "Cyan" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#00E5FF") } }
-        ), topDp = 2)
-        addChipRow(chBar, listOf(
-            "Kuning" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#FFD60A") } },
-            "Putih" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#FFFFFF") } },
-            "Ungu" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#D946EF") } }
-        ))
-
-        chBar.addView(sectionLabel("GESER POSISI (PX)"))
-        addChipRow(chBar, listOf(
-            "←" to { updateOverlayCrosshair { it.copy(enabled = true, offsetX = (it.offsetX - 2).coerceIn(-24, 24)) } },
-            "↑" to { updateOverlayCrosshair { it.copy(enabled = true, offsetY = (it.offsetY - 2).coerceIn(-24, 24)) } },
-            "↓" to { updateOverlayCrosshair { it.copy(enabled = true, offsetY = (it.offsetY + 2).coerceIn(-24, 24)) } },
-            "→" to { updateOverlayCrosshair { it.copy(enabled = true, offsetX = (it.offsetX + 2).coerceIn(-24, 24)) } },
-            "0,0" to { updateOverlayCrosshair { it.copy(enabled = true, offsetX = 0, offsetY = 0) } }
-        ), topDp = 2)
-        flyoutBody.addView(chBar)
-
-        // Konten Flyout: Atur DPI
-        val dpiBar = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-        dpiBarView = dpiBar
-        dpiBar.addView(sectionLabel("PRESET DPI CEPAT"))
-        addChipRow(dpiBar, listOf(
-            "Reset" to { applyLiveDpi(null) },
-            "500dp" to { applyLiveDpi(500) },
-            "600dp" to { applyLiveDpi(600) },
-            "720dp" to { applyLiveDpi(720) }
-        ), topDp = 2)
-        dpiBar.addView(sectionLabel("CUSTOM DPI (320–1200)"))
-        val dpiCustomRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val dpiInput = EditText(ctx).apply {
-            hint = "contoh: 540"
-            setHintTextColor(MUTED)
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10f))
-            typeface = Typeface.MONOSPACE
-            setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_NUMBER
-            background = roundedBg(FIELD_BG, 7, Color.argb(85, 255, 255, 255))
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            setOnTouchListener { v, ev ->
-                if (ev.action == MotionEvent.ACTION_DOWN) setWindowFocusable(true)
-                v.onTouchEvent(ev)
-            }
-        }
-        dpiCustomRow.addView(dpiInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        dpiCustomRow.addView(
-            chip("Terapkan") {
-                val v = dpiInput.text?.toString()?.trim()?.toIntOrNull()
-                if (v != null && v in 320..1200) {
-                    setWindowFocusable(false)
-                    applyLiveDpi(v)
-                } else {
-                    appendOutput("Masukkan angka DPI 320–1200.\n")
-                }
-            },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) }
-        )
-        dpiBar.addView(dpiCustomRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
-        flyoutBody.addView(dpiBar)
-
-        sideMenuViews.clear()
-        sideMenuViews["crosshair"] = "Atur Crosshair" to chBar
-        sideMenuViews["dpi"] = "Atur DPI" to dpiBar
-
-        fun buildToolsFlyout(
-            key: String,
-            title: String,
-            section: String,
-            rows: List<List<Pair<String, () -> Unit>>>
-        ) {
-            val box = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                visibility = View.GONE
-            }
-            box.addView(sectionLabel(section))
-            rows.forEachIndexed { idx, rItems ->
-                addChipRow(box, rItems, topDp = if (idx == 0) 2 else 4)
-            }
-            flyoutBody.addView(box)
-            sideMenuViews[key] = title to box
-        }
-
-        buildToolsFlyout(
-            key = "hyper",
-            title = "HyperBoost Ultra",
-            section = "MODE BOOST PERFORMA",
-            rows = listOf(
-                listOf(
-                    "Ultra" to {
-                        runOverlayToolCommand(
-                            "HyperBoost Ultra",
-                            "settings put system pointer_speed 7; settings put secure long_press_timeout 180; cmd power set-fixed-performance-mode-enabled true; pm trim-caches 999G"
-                        )
-                    },
-                    "Balanced" to {
-                        runOverlayToolCommand(
-                            "HyperBoost Balanced",
-                            "settings put system pointer_speed 4; settings put secure long_press_timeout 220; cmd power set-fixed-performance-mode-enabled false"
-                        )
-                    },
-                    "Reset" to {
-                        runOverlayToolCommand(
-                            "Reset HyperBoost",
-                            "settings put system pointer_speed 0; settings put secure long_press_timeout 400; cmd power set-fixed-performance-mode-enabled false"
-                        )
-                    }
-                )
-            )
-        )
-
-        buildToolsFlyout(
-            key = "art",
-            title = "ART Native Compiler",
-            section = "OPTIMASI KOMPILASI GAME",
-            rows = listOf(
-                listOf(
-                    "Speed Profile" to {
-                        val pkg = gamePkg ?: detectedGamePkg
-                        val cmd = if (!pkg.isNullOrBlank()) "cmd package compile -m speed-profile -f $pkg" else "cmd package bg-dexopt-job"
-                        runOverlayToolCommand("ART Speed Profile", cmd)
-                    },
-                    "Full Speed" to {
-                        val pkg = gamePkg ?: detectedGamePkg
-                        val cmd = if (!pkg.isNullOrBlank()) "cmd package compile -m speed -f $pkg" else "cmd package bg-dexopt-job"
-                        runOverlayToolCommand("ART Full Speed", cmd)
-                    }
-                ),
-                listOf(
-                    "Everything" to {
-                        val pkg = gamePkg ?: detectedGamePkg
-                        val cmd = if (!pkg.isNullOrBlank()) "cmd package compile -m everything -f $pkg" else "cmd package bg-dexopt-job"
-                        runOverlayToolCommand("ART Everything", cmd)
-                    },
-                    "Dexopt All" to {
-                        runOverlayToolCommand("ART Bg-Dexopt", "cmd package bg-dexopt-job")
-                    }
-                )
-            )
-        )
-
-        buildToolsFlyout(
-            key = "freeze",
-            title = "Background Freezer",
-            section = "BERSIHKAN PROSES & CACHE",
-            rows = listOf(
-                listOf(
-                    "Kill + Trim" to { runOverlayToolCommand("Freeze + Trim", "am kill-all; pm trim-caches 999G") },
-                    "Kill BG" to { runOverlayToolCommand("Kill Background", "am kill-all") },
-                    "Trim Cache" to { runOverlayToolCommand("Trim Cache", "pm trim-caches 999G") }
-                )
-            )
-        )
-
-        buildToolsFlyout(
-            key = "sensi",
-            title = "Sensitivitas X + Y",
-            section = "PRESET SENSITIVITAS",
-            rows = listOf(
-                listOf(
-                    "1:1" to { runOverlayToolCommand("Sensi X+Y 1:1", "settings put system pointer_speed 3; settings put secure long_press_timeout 220") },
-                    "HS Drag" to { runOverlayToolCommand("Sensi X+Y Headshot", "settings put system pointer_speed 5; settings put secure long_press_timeout 160; settings put secure multi_press_timeout 160") },
-                    "Flick" to { runOverlayToolCommand("Sensi X+Y Flick", "settings put system pointer_speed 5; settings put secure long_press_timeout 170") }
-                ),
-                listOf(
-                    "Ultra" to { runOverlayToolCommand("Sensi X+Y Ultra", "settings put system pointer_speed 7; settings put secure long_press_timeout 120; settings put secure multi_press_timeout 120") },
-                    "Reset" to { runOverlayToolCommand("Reset Sensi X+Y", "settings put system pointer_speed 0; settings put secure long_press_timeout 400") }
-                )
-            )
-        )
-
-        buildToolsFlyout(
-            key = "touch",
-            title = "Touch Response",
-            section = "KECEPATAN SENTUHAN",
-            rows = listOf(
-                listOf(
-                    "Normal" to { runOverlayToolCommand("Touch Normal", "settings put system pointer_speed 0; settings put secure long_press_timeout 400") },
-                    "Fast" to { runOverlayToolCommand("Touch Fast", "settings put system pointer_speed 4; settings put secure long_press_timeout 200") },
-                    "Pro" to { runOverlayToolCommand("Touch Pro", "settings put system pointer_speed 7; settings put secure long_press_timeout 150") }
-                )
-            )
-        )
-
-        buildToolsFlyout(
-            key = "hz",
-            title = "Refresh Rate & Perf",
-            section = "MODE PERFORMA & LAYAR",
-            rows = listOf(
-                listOf(
-                    "Perf ON" to { runOverlayToolCommand("Fixed Perf ON", "cmd power set-fixed-performance-mode-enabled true") },
-                    "60Hz" to { runOverlayToolCommand("Lock 60Hz", "settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 60.0") },
-                    "90Hz" to { runOverlayToolCommand("Lock 90Hz", "settings put system min_refresh_rate 90.0; settings put system peak_refresh_rate 90.0") }
-                ),
-                listOf(
-                    "120Hz" to { runOverlayToolCommand("Lock 120Hz", "settings put system min_refresh_rate 120.0; settings put system peak_refresh_rate 120.0") },
-                    "Auto" to { runOverlayToolCommand("Reset Hz & Perf", "cmd power set-fixed-performance-mode-enabled false; settings delete system min_refresh_rate; settings delete system peak_refresh_rate") }
-                )
-            )
-        )
-
-        buildToolsFlyout(
-            key = "dns",
-            title = "DNS Gaming",
-            section = "PRIVATE DNS",
-            rows = listOf(
-                listOf(
-                    "1.1.1.1" to { runOverlayToolCommand("DNS Cloudflare", "settings put global private_dns_mode hostname; settings put global private_dns_specifier one.one.one.one") },
-                    "8.8.8.8" to { runOverlayToolCommand("DNS Google", "settings put global private_dns_mode hostname; settings put global private_dns_specifier dns.google") }
-                ),
-                listOf(
-                    "AdGuard" to { runOverlayToolCommand("DNS AdGuard", "settings put global private_dns_mode hostname; settings put global private_dns_specifier dns.adguard.com") },
-                    "Auto" to { runOverlayToolCommand("DNS Auto", "settings put global private_dns_mode opportunistic") },
-                    "Reset 1-Tap" to { quickResetDns() }
-                )
-            )
-        )
-
-        buildToolsFlyout(
-            key = "anim",
-            title = "Skala Animasi",
-            section = "KECEPATAN TRANSISI UI",
-            rows = listOf(
-                listOf(
-                    "0.0x" to { runOverlayToolCommand("Animasi 0.0x", "settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.0") },
-                    "0.5x" to { runOverlayToolCommand("Animasi 0.5x", "settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5") },
-                    "1.0x" to { runOverlayToolCommand("Animasi 1.0x", "settings put global window_animation_scale 1.0; settings put global transition_animation_scale 1.0; settings put global animator_duration_scale 1.0") }
-                )
-            )
-        )
-
-        flyoutScroll.addView(flyoutBody)
-        flyoutView.addView(
-            flyoutScroll,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(4)
-            }
-        )
-        rootView.addView(flyoutView)
+        miniText = tv
+        pill.addView(tv)
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -972,52 +387,40 @@ class OverlayService : Service() {
                 (if (keepScreenOn) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0),
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 0
-            y = dp(72)
-            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(12)
+            y = dp(12)
         }
-        params = lp
+        miniParams = lp
 
-        // Gesture bilah tepi: ketuk / geser ke dalam untuk buka; geser vertikal / lempar sisi untuk auto-snap
-        handle.setOnTouchListener(object : View.OnTouchListener {
+        pill.setOnTouchListener(object : View.OnTouchListener {
             private var startX = 0
             private var startY = 0
-            private var touchX = 0f
-            private var touchY = 0f
+            private var tx = 0f
+            private var ty = 0f
             private var moved = false
-
             override fun onTouch(v: View, e: MotionEvent): Boolean {
-                val p = params ?: return false
+                val p = miniParams ?: return false
                 val screenW = resources.displayMetrics.widthPixels
                 val screenH = resources.displayMetrics.heightPixels
                 when (e.action) {
                     MotionEvent.ACTION_DOWN -> {
                         startX = p.x; startY = p.y
-                        touchX = e.rawX; touchY = e.rawY
+                        tx = e.rawX; ty = e.rawY
                         moved = false
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val dx = (e.rawX - touchX).roundToInt()
-                        val dy = (e.rawY - touchY).roundToInt()
+                        val dx = (tx - e.rawX).roundToInt() // Gravity.END: drag left increases x
+                        val dy = (e.rawY - ty).roundToInt()
                         if (abs(dx) > dp(5) || abs(dy) > dp(5)) moved = true
-                        p.x = (startX + dx).coerceIn(0, (screenW - dp(22)).coerceAtLeast(0))
-                        p.y = (startY + dy).coerceIn(dp(12), (screenH - dp(84)).coerceAtLeast(dp(24)))
-                        runCatching { wm.updateViewLayout(rootView, p) }
+                        p.x = (startX + dx).coerceIn(0, (screenW - dp(80)).coerceAtLeast(0))
+                        p.y = (startY + dy).coerceIn(dp(6), (screenH - dp(40)).coerceAtLeast(dp(12)))
+                        runCatching { wm.updateViewLayout(pill, p) }
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        val dx = e.rawX - touchX
-                        val dy = e.rawY - touchY
-                        val swipedInward = (!isDockedRight && dx > dp(24) && abs(dx) > abs(dy)) ||
-                            (isDockedRight && dx < -dp(24) && abs(dx) > abs(dy))
-                        if (!moved || swipedInward) {
-                            setPanelOpen(true)
-                        } else {
-                            isDockedRight = e.rawX > (screenW / 2f)
-                            snapToEdge(expanded = false)
-                        }
+                        if (!moved) setPanelOpen(true)
                         return true
                     }
                 }
@@ -1025,255 +428,1099 @@ class OverlayService : Service() {
             }
         })
 
-        // Gesture header sidebar: geser vertikal atau geser keluar ke tepi untuk melipat kembali
-        headerRow.setOnTouchListener(object : View.OnTouchListener {
-            private var startY = 0
-            private var touchX = 0f
-            private var touchY = 0f
+        miniRoot = pill
+        wm.addView(pill, lp)
 
-            override fun onTouch(v: View, e: MotionEvent): Boolean {
-                val p = params ?: return false
-                val screenH = resources.displayMetrics.heightPixels
-                when (e.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        startY = p.y
-                        touchX = e.rawX; touchY = e.rawY
-                        return true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dy = (e.rawY - touchY).roundToInt()
-                        p.y = (startY + dy).coerceIn(dp(8), (screenH - dp(120)).coerceAtLeast(dp(24)))
-                        runCatching { wm.updateViewLayout(rootView, p) }
-                        return true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        val dx = e.rawX - touchX
-                        val dy = e.rawY - touchY
-                        val swipedOutward = (!isDockedRight && dx < -dp(32) && abs(dx) > abs(dy)) ||
-                            (isDockedRight && dx > dp(32) && abs(dx) > abs(dy))
-                        if (swipedOutward) {
-                            setPanelOpen(false)
-                        }
-                        return true
-                    }
-                }
-                return false
-            }
-        })
-
-        root = rootView
-        wm.addView(rootView, lp)
+        pill.alpha = 0f
+        pill.scaleX = 0.65f
+        pill.scaleY = 0.65f
+        pill.translationY = -dp(16).toFloat()
+        pill.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationY(0f)
+            .setDuration(320L)
+            .setInterpolator(OvershootInterpolator(1.3f))
+            .start()
     }
+
+    private fun showLaunchIntroBanner(pkg: String?) {
+        launchIntroRoot?.let { old -> runCatching { wm.removeView(old) } }
+        launchIntroRoot = null
+
+        val appName = pkg?.let { p ->
+            runCatching {
+                val ai = packageManager.getApplicationInfo(p, 0)
+                packageManager.getApplicationLabel(ai).toString()
+            }.getOrNull()
+        }?.takeIf { it.isNotBlank() } ?: "GAME"
+
+        val ctx = this
+        val cutBig = dp(12).toFloat()
+        val cutSmall = dp(4).toFloat()
+        val rogBg = object : android.graphics.drawable.Drawable() {
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(225, 8, 14, 20)
+                style = Paint.Style.FILL
+            }
+            private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = EMERALD
+                style = Paint.Style.STROKE
+                strokeWidth = dp(1).toFloat().coerceAtLeast(2f)
+            }
+            private val path = Path()
+            override fun draw(canvas: Canvas) {
+                val w = bounds.width().toFloat()
+                val h = bounds.height().toFloat()
+                if (w <= 0f || h <= 0f) return
+                path.reset()
+                path.moveTo(cutBig, 0f)
+                path.lineTo(w - cutSmall, 0f)
+                path.lineTo(w, cutSmall)
+                path.lineTo(w, h - cutBig)
+                path.lineTo(w - cutBig, h)
+                path.lineTo(cutSmall, h)
+                path.lineTo(0f, h - cutSmall)
+                path.lineTo(0f, cutBig)
+                path.close()
+                canvas.drawPath(path, fillPaint)
+                canvas.drawPath(path, strokePaint)
+            }
+            override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; strokePaint.alpha = alpha }
+            override fun setColorFilter(cf: android.graphics.ColorFilter?) { fillPaint.colorFilter = cf; strokePaint.colorFilter = cf }
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        }
+
+        val card = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = rogBg
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+
+        val topRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        topRow.addView(TextView(ctx).apply {
+            text = "⚡ GAME PRIME"
+            setTextColor(EMERALD)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10.5f))
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+        })
+        topRow.addView(TextView(ctx).apply {
+            text = "  •  "
+            setTextColor(MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10f))
+        })
+        topRow.addView(TextView(ctx).apply {
+            text = appName.uppercase()
+            setTextColor(TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10.5f))
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        card.addView(topRow)
+
+        card.addView(TextView(ctx).apply {
+            text = "BOOST MODE ACTIVE"
+            setTextColor(CYAN)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(8.5f))
+            typeface = Typeface.MONOSPACE
+            letterSpacing = 0.16f
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setPadding(0, dp(2), 0, dp(5))
+        })
+
+        val barTrack = FrameLayout(ctx).apply {
+            background = glassBg(Color.argb(65, 56, 189, 248), 2, null)
+        }
+        val barFill = View(ctx).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(CYAN, EMERALD, CYAN)
+            ).apply { cornerRadius = dp(2).toFloat() }
+            scaleX = 0.05f
+        }
+        barTrack.addView(barFill, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(2)))
+        card.addView(barTrack, LinearLayout.LayoutParams(dp(168), dp(2)))
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(14)
+        }
+
+        launchIntroRoot = card
+        runCatching { wm.addView(card, lp) }.onFailure {
+            launchIntroRoot = null
+            return
+        }
+
+        card.alpha = 0f
+        card.scaleX = 0.82f
+        card.scaleY = 0.82f
+        card.translationY = -dp(16).toFloat()
+        card.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationY(0f)
+            .setDuration(220L)
+            .setInterpolator(OvershootInterpolator(1.1f))
+            .start()
+
+        barFill.post {
+            barFill.pivotX = barFill.width / 2f
+            barFill.animate()
+                .scaleX(1f)
+                .setDuration(1100L)
+                .setInterpolator(DecelerateInterpolator(1.4f))
+                .start()
+        }
+
+        scope.launch {
+            delay(1450L)
+            val v = launchIntroRoot ?: return@launch
+            v.animate()
+                .alpha(0f)
+                .scaleX(0.9f)
+                .scaleY(0.9f)
+                .translationY(-dp(14).toFloat())
+                .setDuration(180L)
+                .setInterpolator(AccelerateInterpolator())
+                .withEndAction {
+                    runCatching { wm.removeView(v) }
+                    if (launchIntroRoot === v) launchIntroRoot = null
+                }
+                .start()
+        }
+    }
+
+    // ---------- Window 2: Full Cyber-Emerald Gaming HUD ----------
+
+    private fun buildHudOverlay() {
+        val ctx = this
+        val rootFrame = FrameLayout(ctx).apply {
+            setBackgroundColor(SCRIM_BG)
+            visibility = View.GONE
+            setOnClickListener { setPanelOpen(false) }
+        }
+
+        // 1. TOP CENTER BANNER: MIZZX PRIME+ GAMING OVERLAY
+        val topBanner = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = glassBg(GLASS_DARK, 16, EMERALD, strokeDp = 1)
+            setPadding(dp(22), dp(6), dp(22), dp(6))
+            isClickable = true
+        }
+        hudTopBanner = topBanner
+        topBanner.addView(TextView(ctx).apply {
+            text = "GAME PRIME"
+            setTextColor(EMERALD)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(13f))
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        })
+        topBanner.addView(TextView(ctx).apply {
+            text = "GAMING OVERLAY"
+            setTextColor(MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(8.5f))
+            typeface = Typeface.MONOSPACE
+            letterSpacing = 0.16f
+            gravity = Gravity.CENTER
+        })
+        rootFrame.addView(
+            topBanner,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                topMargin = dp(8)
+            }
+        )
+
+        // 2. TOP RIGHT STATUS BAR (Ping | FPS | Baterai | Minimize)
+        val topRightBar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glassBg(GLASS_DARK, 14, BORDER_CYAN)
+            setPadding(dp(10), dp(6), dp(8), dp(6))
+            isClickable = true
+        }
+        val statusTv = TextView(ctx).apply {
+            text = "--ms  |  -- FPS  |  --%"
+            setTextColor(TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10.5f))
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        topStatusText = statusTv
+        topRightBar.addView(statusTv)
+        val minBtn = TextView(ctx).apply {
+            text = "  ✕"
+            setTextColor(RED)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(12f))
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(6), 0, dp(2), 0)
+            setOnClickListener { setPanelOpen(false) }
+        }
+        topRightBar.addView(minBtn)
+        rootFrame.addView(
+            topRightBar,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = dp(10)
+                marginEnd = dp(12)
+            }
+        )
+
+        // 3. OVERLAY AKTIF TOAST PILL (Kanan Atas di bawah Status Bar)
+        val toastCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glassBg(GLASS_CARD, 14, BORDER_SOFT)
+            setPadding(dp(12), dp(8), dp(10), dp(8))
+            isClickable = true
+        }
+        toastBanner = toastCard
+        toastCard.addView(TextView(ctx).apply {
+            text = "✓"
+            setTextColor(Color.parseColor("#041A12"))
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f))
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = glassBg(EMERALD, 8, null)
+            setPadding(dp(7), dp(4), dp(7), dp(4))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(8)
+        })
+        toastCard.addView(LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(ctx).apply {
+                text = "Overlay Aktif"
+                setTextColor(TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f))
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            addView(TextView(ctx).apply {
+                text = "Selamat bermain!"
+                setTextColor(MUTED)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9.5f))
+            })
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        toastCard.addView(TextView(ctx).apply {
+            text = "✕"
+            setTextColor(MUTED)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f))
+            setPadding(dp(6), dp(2), dp(2), dp(2))
+            setOnClickListener { toastCard.visibility = View.GONE }
+        })
+        rootFrame.addView(
+            toastCard,
+            FrameLayout.LayoutParams(dp(205), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = dp(48)
+                marginEnd = dp(12)
+            }
+        )
+
+        // 4. LEFT SIDEBAR NAVIGATION
+        val leftDock = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassBg(GLASS_DARK, 16, EMERALD)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            isClickable = true
+        }
+        hudLeftDock = leftDock
+        val navScroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false }
+        val navList = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val navItems = listOf(
+            "beranda" to "Beranda",
+            "performa" to "Performa",
+            "tools" to "Tools",
+            "crosshair" to "Crosshair",
+            "mode" to "Mode Game",
+            "shell" to "Shell",
+            "keluar" to "Keluar Game"
+        )
+        navItems.forEach { (key, label) ->
+            val btn = TextView(ctx).apply {
+                text = label
+                setTextColor(if (key == "keluar") RED else TEXT_PRIMARY)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f))
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener {
+                    if (key == "keluar") exitGame() else selectNav(key)
+                }
+            }
+            if (key != "keluar") navButtons[key] = btn
+            navList.addView(btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(4)
+            })
+        }
+        navScroll.addView(navList)
+        leftDock.addView(navScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        leftDock.addView(TextView(ctx).apply {
+            text = "MIZZX PRIME+\nv1.1"
+            setTextColor(EMERALD)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9f))
+            typeface = Typeface.MONOSPACE
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+        })
+        rootFrame.addView(
+            leftDock,
+            FrameLayout.LayoutParams(dp(122), FrameLayout.LayoutParams.MATCH_PARENT).apply {
+                gravity = Gravity.START or Gravity.TOP
+                marginStart = dp(10)
+                topMargin = dp(52)
+                bottomMargin = dp(12)
+            }
+        )
+
+        // 5. FLOATING PERFORMA CARD (Tengah-Kiri di sebelah Sidebar)
+        val perfCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassBg(GLASS_CARD, 14, BORDER_SOFT)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            isClickable = true
+        }
+        homePerfCard = perfCard
+        perfCard.addView(TextView(ctx).apply {
+            text = "Performa"
+            setTextColor(TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(12.5f))
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(6))
+        })
+
+        fun metricRow(label: String, defaultVal: String, color: Int): TextView {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(TextView(ctx).apply {
+                text = label
+                setTextColor(MUTED)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10.5f))
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val valTv = TextView(ctx).apply {
+                text = defaultVal
+                setTextColor(color)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f))
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            }
+            row.addView(valTv)
+            perfCard.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(3)
+            })
+            return valTv
+        }
+
+        perfFpsVal = metricRow("FPS", "--", EMERALD)
+        perfPingVal = metricRow("Ping", "-- ms", EMERALD)
+        perfCpuVal = metricRow("CPU", "--%", CYAN)
+        perfRamVal = metricRow("RAM", "-- GB", TEXT_PRIMARY)
+        perfTempVal = metricRow("Suhu", "--°C", GOLD)
+        val extraBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        perfExtraBox = extraBox
+        fun extraRow(label: String, def: String, col: Int): TextView {
+            val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            r.addView(TextView(ctx).apply { text = label; setTextColor(MUTED); setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10.5f)) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val tv = TextView(ctx).apply { text = def; setTextColor(col); setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(11f)); typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) }
+            r.addView(tv)
+            extraBox.addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(3) })
+            return tv
+        }
+        perfGpuVal = extraRow("GPU", "--%", CYAN)
+        perfBatVal = extraRow("Baterai", "--%", EMERALD)
+        extraBox.addView(pillBtn("❄️ Mode Adem (60Hz)", CYAN) { quickToggleCoolDown() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        perfCard.addView(extraBox)
+
+        val graph = SparklineGraphView(ctx)
+        sparklineView = graph
+        perfCard.addView(graph, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36)).apply {
+            topMargin = dp(6)
+        })
+
+        val alertTv = TextView(ctx).apply {
+            setTextColor(GOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9.5f))
+            typeface = Typeface.DEFAULT_BOLD
+            visibility = View.GONE
+            setPadding(0, dp(5), 0, 0)
+            setOnClickListener { quickToggleCoolDown() }
+        }
+        alertText = alertTv
+        perfCard.addView(alertTv)
+
+        rootFrame.addView(
+            perfCard,
+            FrameLayout.LayoutParams(dp(186), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.TOP or Gravity.START
+                marginStart = dp(142)
+                topMargin = dp(56)
+            }
+        )
+
+        // 6. RIGHT QUICK TOOLS CARD (Grid 2x3 + Kontrol Cepat)
+        val qtCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassBg(GLASS_CARD, 14, BORDER_CYAN)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            isClickable = true
+        }
+        homeQuickToolsCard = qtCard
+        qtCard.addView(TextView(ctx).apply {
+            text = "⚡ Quick Tools"
+            setTextColor(TEXT_PRIMARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(12f))
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(8))
+        })
+
+        val ramT = tileBtn("⚡\nRAM", EMERALD) { quickCleanRam() }
+        val hzT = tileBtn("🚀\nHz/Perf", CYAN) { selectNav("tools") }
+        val dnsT = tileBtn("🌐\nDNS", CYAN) { quickResetDns() }
+        val chT = tileBtn("🎯\nCrosshair", EMERALD) { quickToggleCrosshair() }
+        val coolT = tileBtn("❄️\nAdem", GOLD) { quickToggleCoolDown() }
+        val focusT = tileBtn("🔕\nFokus", EMERALD) { quickToggleFocusAntiNotif() }
+        quickRamTile = ramT
+        quickChTile = chT
+        quickCoolTile = coolT
+        quickFocusTile = focusT
+
+        val gridRow1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        gridRow1.addView(ramT, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        gridRow1.addView(hzT, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        gridRow1.addView(dnsT, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        qtCard.addView(gridRow1)
+
+        val gridRow2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        gridRow2.addView(chT, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        gridRow2.addView(coolT, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        gridRow2.addView(focusT, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        qtCard.addView(gridRow2, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(6)
+        })
+
+        val quickExtraRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val dndB = pillBtn("DND", CYAN) { quickToggleDnd() }
+        val savB = pillBtn("Hemat", GOLD) { quickSaverProfile() }
+        val shotB = pillBtn("Shot", EMERALD) { quickScreenshot() }
+        quickDndBtn = dndB
+        quickSaverBtn = savB
+        quickExtraRow.addView(dndB, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        quickExtraRow.addView(savB, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        quickExtraRow.addView(shotB, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+        qtCard.addView(quickExtraRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+
+        val fixLagB = pillBtn("⚡ FixLag VVIP • Lancar Maksimal", EMERALD) { quickFixLagVvip() }
+        quickFixLagBtn = fixLagB
+        qtCard.addView(fixLagB, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(6)
+        })
+
+        rootFrame.addView(
+            qtCard,
+            FrameLayout.LayoutParams(dp(236), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.BOTTOM or Gravity.END
+                marginEnd = dp(12)
+                bottomMargin = dp(12)
+            }
+        )
+
+        // 7. SUB-PANEL KANAN/TENGAH (Untuk menu Tools, Crosshair, DPI, Shell)
+        val subCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassBg(GLASS_DARK, 16, EMERALD)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            visibility = View.GONE
+            isClickable = true
+        }
+        subPanelCard = subCard
+        val subHead = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val subTitle = TextView(ctx).apply {
+            text = "Tools Gaming"
+            setTextColor(EMERALD)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(13f))
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        subPanelTitle = subTitle
+        subHead.addView(subTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        subHead.addView(pillBtn("Tutup", RED) { selectNav("beranda") })
+        subCard.addView(subHead)
+
+        val subScroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = true }
+        val subBody = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        subPanelBody = subBody
+        subScroll.addView(subBody)
+        subCard.addView(subScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            topMargin = dp(8)
+        })
+
+        rootFrame.addView(
+            subCard,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT).apply {
+                marginStart = dp(142)
+                marginEnd = dp(12)
+                topMargin = dp(56)
+                bottomMargin = dp(12)
+            }
+        )
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                (if (keepScreenOn) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0),
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        }
+        hudParams = lp
+        hudRoot = rootFrame
+        wm.addView(rootFrame, lp)
+
+        selectNav("beranda")
+        updateToggleStates()
+    }
+
+    // ---------- Navigasi & Isi Sub-Panel ----------
 
     private fun hasTier(required: LicenseTier): Boolean {
         val res = LicenseManager.get(this).state.value
         val tier = (res as? LicenseResult.Valid)?.info?.tier ?: return false
-        return tier.code >= required.code
+        return tier.allows(required)
     }
 
-    private fun toggleSideMenu(menu: String) {
-        val required = when (menu) {
-            "dpi", "crosshair" -> LicenseTier.STANDARD
-            "hyper", "art", "freeze", "touch", "hz", "dns", "anim" -> LicenseTier.PRO
-            else -> null
+    private fun selectNav(key: String) {
+        activeNav = key
+        navButtons.forEach { (k, btn) ->
+            val sel = k == key
+            btn.background = if (sel) glassBg(Color.argb(46, 30, 230, 163), 10, EMERALD) else null
+            btn.setTextColor(if (sel) EMERALD else TEXT_PRIMARY)
         }
-        if (required != null && !hasTier(required)) {
-            val msg = "Khusus Key ${required.label}. Upgrade lisensi untuk membuka menu ini."
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-            appendOutput("$msg\n")
-            return
+
+        when (key) {
+            "beranda" -> {
+                homePerfCard?.visibility = View.VISIBLE
+                perfExtraBox?.visibility = View.GONE
+                homeQuickToolsCard?.visibility = View.VISIBLE
+                subPanelCard?.visibility = View.GONE
+            }
+            "performa" -> {
+                homePerfCard?.visibility = View.VISIBLE
+                perfExtraBox?.visibility = View.VISIBLE
+                homeQuickToolsCard?.visibility = View.GONE
+                subPanelCard?.visibility = View.GONE
+            }
+            else -> {
+                homePerfCard?.visibility = View.GONE
+                perfExtraBox?.visibility = View.GONE
+                homeQuickToolsCard?.visibility = View.GONE
+                toastBanner?.visibility = View.GONE
+                subPanelCard?.visibility = View.VISIBLE
+                populateSubPanel(key)
+            }
         }
-        if (activeSideMenu == menu) {
-            closeSideMenu()
-            return
-        }
-        val entry = sideMenuViews[menu] ?: return
-        activeSideMenu = menu
-        sideTitleText?.text = entry.first
-        sideMenuViews.forEach { (k, pair) ->
-            pair.second.visibility = if (k == menu) View.VISIBLE else View.GONE
-        }
-        sideMenuButtons.forEach { (k, btn) ->
-            styleToggle(btn, k == menu, if (k == "crosshair") GREEN else CYAN)
-        }
-        sideFlyout?.visibility = View.VISIBLE
-        snapToEdge(expanded = true)
     }
 
-    private fun closeSideMenu() {
-        activeSideMenu = null
-        sideFlyout?.visibility = View.GONE
-        sideMenuViews.values.forEach { it.second.visibility = View.GONE }
-        sideMenuButtons.values.forEach { styleToggle(it, false, CYAN) }
-        if (panelOpen) snapToEdge(expanded = true)
-    }
+    private fun populateSubPanel(key: String) {
+        val body = subPanelBody ?: return
+        body.removeAllViews()
 
-    private fun snapToEdge(expanded: Boolean) {
-        val lp = params ?: return
-        val r = root ?: return
-        val screenW = resources.displayMetrics.widthPixels
-        val screenH = resources.displayMetrics.heightPixels
-        val panelW = dp(248).coerceAtMost(screenW - dp(24))
-        val flyoutOpen = expanded && activeSideMenu != null
-        val flyoutW = if (flyoutOpen) dp(224).coerceAtMost((screenW - panelW - dp(20)).coerceAtLeast(dp(168))) else 0
-        val totalW = if (expanded) panelW + (if (flyoutOpen) flyoutW + dp(8) else 0) else dp(22)
-
-        if (expanded) {
-            r.background = null
-            panel?.background = buildEdgeSurfaceBg(true)
-            panel?.layoutParams = LinearLayout.LayoutParams(panelW, LinearLayout.LayoutParams.WRAP_CONTENT)
-            val fly = sideFlyout
-            if (fly != null) {
-                val flyLp = LinearLayout.LayoutParams(flyoutW, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    if (isDockedRight) marginEnd = dp(8) else marginStart = dp(8)
+        fun addSection(title: String, rows: List<List<Pair<String, () -> Unit>>>, accent: Int = CYAN) {
+            body.addView(TextView(this).apply {
+                text = title
+                setTextColor(accent)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9.5f))
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(0, dp(5), 0, dp(3))
+            })
+            rows.forEach { rowItems ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                rowItems.forEachIndexed { idx, (label, action) ->
+                    row.addView(
+                        pillBtn(label, accent) { action() },
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (idx > 0) marginStart = dp(5)
+                        }
+                    )
                 }
-                fly.layoutParams = flyLp
-                val pIdx = r.indexOfChild(panel)
-                val fIdx = r.indexOfChild(fly)
-                if (pIdx >= 0 && fIdx >= 0) {
-                    if (isDockedRight && fIdx > pIdx) {
-                        r.removeView(fly)
-                        r.addView(fly, pIdx)
-                    } else if (!isDockedRight && fIdx < pIdx) {
-                        r.removeView(fly)
-                        r.addView(fly)
+                body.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(4)
+                })
+            }
+        }
+
+        when (key) {
+            "tools" -> {
+                subPanelTitle?.text = "Tools Gaming"
+                addSection(
+                    "BOOST, CACHE & RUNTIME ART",
+                    listOf(
+                        listOf(
+                            "FixLag VVIP" to { quickFixLagVvip() },
+                            "HyperBoost" to { runOverlayToolCommand("HyperBoost", "cmd power set-fixed-performance-mode-enabled true 2>/dev/null || true; settings put global activity_manager_constants max_cached_processes=4") },
+                            "Kill + Trim" to { runOverlayToolCommand("Kill BG + Trim Cache", "am kill-all; pm trim-caches 999G") },
+                            "Kill BG" to { runOverlayToolCommand("Kill Background", "am kill-all") }
+                        ),
+                        listOf(
+                            "Trim Cache" to { runOverlayToolCommand("Trim Cache", "pm trim-caches 999G") },
+                            "ART Speed" to { runOverlayTargetCommand("ART Speed") { p -> "cmd package compile -m speed -f $p" } },
+                            "ART Max" to { runOverlayTargetCommand("ART Everything") { p -> "cmd package compile -m everything -f $p" } },
+                            "Reset ART" to { runOverlayTargetCommand("Reset ART") { p -> "cmd package compile --reset $p" } }
+                        )
+                    ),
+                    EMERALD
+                )
+                addSection(
+                    "SENSI X+Y & TOUCH RESPONSE",
+                    listOf(
+                        listOf(
+                            "Seimbang" to { runOverlayToolCommand("Sensi Seimbang", "settings put system pointer_speed 3; settings put secure long_press_timeout 250") },
+                            "Licin" to { runOverlayToolCommand("Sensi Licin", "settings put system pointer_speed 5; settings put secure long_press_timeout 180") },
+                            "Headshot" to { runOverlayToolCommand("Sensi Headshot", "settings put system pointer_speed 7; settings put secure long_press_timeout 140") },
+                            "Reset" to { runOverlayToolCommand("Reset Sensi", "settings put system pointer_speed 0; settings put secure long_press_timeout 400") }
+                        )
+                    ),
+                    CYAN
+                )
+                addSection(
+                    "LAYAR, PERFORMA & ANIMASI",
+                    listOf(
+                        listOf(
+                            "60Hz" to { runOverlayToolCommand("Lock 60Hz", "settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 60.0") },
+                            "90Hz" to { runOverlayToolCommand("Lock 90Hz", "settings put system min_refresh_rate 90.0; settings put system peak_refresh_rate 90.0") },
+                            "120Hz" to { runOverlayToolCommand("Lock 120Hz", "settings put system min_refresh_rate 120.0; settings put system peak_refresh_rate 120.0") },
+                            "Reset Hz" to { runOverlayToolCommand("Reset Hz", "settings delete system min_refresh_rate; settings delete system peak_refresh_rate") }
+                        ),
+                        listOf(
+                            "Perf ON" to { runOverlayToolCommand("Perf Mode ON", "cmd power set-fixed-performance-mode-enabled true 2>/dev/null || true") },
+                            "Anim 0.0x" to { runOverlayToolCommand("Animasi 0.0x", "settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.0") },
+                            "Anim 0.5x" to { runOverlayToolCommand("Animasi 0.5x", "settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5") },
+                            "Anim 1.0x" to { runOverlayToolCommand("Animasi 1.0x", "settings put global window_animation_scale 1.0; settings put global transition_animation_scale 1.0; settings put global animator_duration_scale 1.0") }
+                        )
+                    ),
+                    GOLD
+                )
+                addSection(
+                    "ROOT KERNEL & PERFORMANCE (SU)",
+                    listOf(
+                        listOf(
+                            "CPU+GPU Max" to {
+                                runRootKernelCommand(
+                                    "Root CPU+GPU Performance",
+                                    "for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do [ -w \"\$g\" ] && echo performance > \"\$g\" 2>/dev/null; done; " +
+                                        "[ -w /sys/class/kgsl/kgsl-3d0/devfreq/governor ] && echo performance > /sys/class/kgsl/kgsl-3d0/devfreq/governor 2>/dev/null || true; " +
+                                        "[ -w /sys/class/misc/mali0/device/power_policy ] && echo always_on > /sys/class/misc/mali0/device/power_policy 2>/dev/null || true"
+                                )
+                            },
+                            "Drop RAM" to {
+                                runRootKernelCommand(
+                                    "Root Drop Caches + Swappiness",
+                                    "sync; [ -w /proc/sys/vm/drop_caches ] && echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true; " +
+                                        "[ -w /proc/sys/vm/swappiness ] && echo 10 > /proc/sys/vm/swappiness 2>/dev/null || true"
+                                )
+                            },
+                            "I/O Boost" to {
+                                runRootKernelCommand(
+                                    "Root Storage I/O Boost",
+                                    "for q in /sys/block/*/queue/read_ahead_kb; do [ -w \"\$q\" ] && echo 2048 > \"\$q\" 2>/dev/null; done; " +
+                                        "for s in /sys/block/*/queue/iostats; do [ -w \"\$s\" ] && echo 0 > \"\$s\" 2>/dev/null; done"
+                                )
+                            },
+                            "Reset Kernel" to {
+                                runRootKernelCommand(
+                                    "Reset Kernel Normal",
+                                    "for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do [ -w \"\$g\" ] && echo schedutil > \"\$g\" 2>/dev/null; done; " +
+                                        "[ -w /sys/class/kgsl/kgsl-3d0/devfreq/governor ] && echo msm-adreno-tz > /sys/class/kgsl/kgsl-3d0/devfreq/governor 2>/dev/null || true; " +
+                                        "[ -w /proc/sys/vm/swappiness ] && echo 60 > /proc/sys/vm/swappiness 2>/dev/null || true; " +
+                                        "for q in /sys/block/*/queue/read_ahead_kb; do [ -w \"\$q\" ] && echo 128 > \"\$q\" 2>/dev/null; done"
+                                )
+                            }
+                        )
+                    ),
+                    GOLD
+                )
+                addSection(
+                    "RENDER SCALE GPU (RINGANKAN & ANTI PANAS)",
+                    listOf(
+                        listOf(
+                            "0.75x Adem" to {
+                                renderScaleChanged = true
+                                runOverlayTargetCommand("Render Scale 0.75x") { p -> "cmd game set --mode 2 --downscale 0.75 $p 2>/dev/null || true" }
+                            },
+                            "0.85x Lancar" to {
+                                renderScaleChanged = true
+                                runOverlayTargetCommand("Render Scale 0.85x") { p -> "cmd game set --mode 2 --downscale 0.85 $p 2>/dev/null || true" }
+                            },
+                            "0.90x Tajam" to {
+                                renderScaleChanged = true
+                                runOverlayTargetCommand("Render Scale 0.90x") { p -> "cmd game set --mode 2 --downscale 0.90 $p 2>/dev/null || true" }
+                            },
+                            "Normal" to {
+                                renderScaleChanged = false
+                                runOverlayTargetCommand("Render Scale Normal") { p -> "cmd game set --mode 1 --downscale disable $p 2>/dev/null || true" }
+                            }
+                        )
+                    ),
+                    EMERALD
+                )
+                addSection(
+                    "PRIVATE DNS GAMING",
+                    listOf(
+                        listOf(
+                            "1.1.1.1" to { runOverlayToolCommand("DNS Cloudflare", "settings put global private_dns_mode hostname; settings put global private_dns_specifier one.one.one.one") },
+                            "8.8.8.8" to { runOverlayToolCommand("DNS Google", "settings put global private_dns_mode hostname; settings put global private_dns_specifier dns.google") },
+                            "AdGuard" to { runOverlayToolCommand("DNS AdGuard", "settings put global private_dns_mode hostname; settings put global private_dns_specifier dns.adguard.com") },
+                            "Reset DNS" to { quickResetDns() }
+                        )
+                    ),
+                    CYAN
+                )
+            }
+            "crosshair" -> {
+                subPanelTitle?.text = "Crosshair Custom"
+                addSection(
+                    "STATUS & GAYA BIDIKAN",
+                    listOf(
+                        listOf(
+                            "ON / OFF" to { quickToggleCrosshair() },
+                            "Titik" to { updateOverlayCrosshair { it.copy(enabled = true, style = 0) } },
+                            "Plus (+)" to { updateOverlayCrosshair { it.copy(enabled = true, style = 1) } }
+                        ),
+                        listOf(
+                            "Lingkar" to { updateOverlayCrosshair { it.copy(enabled = true, style = 2) } },
+                            "Silang (✕)" to { updateOverlayCrosshair { it.copy(enabled = true, style = 3) } },
+                            "T-Aim" to { updateOverlayCrosshair { it.copy(enabled = true, style = 4) } }
+                        )
+                    ),
+                    EMERALD
+                )
+                addSection(
+                    "WARNA & UKURAN",
+                    listOf(
+                        listOf(
+                            "Emerald" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#00FF88") } },
+                            "Cyan" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#00E5FF") } },
+                            "Merah" to { updateOverlayCrosshair { it.copy(enabled = true, colorHex = "#FF4D6A") } }
+                        ),
+                        listOf(
+                            "Kecil" to { updateOverlayCrosshair { it.copy(enabled = true, sizeDp = 12, gapDp = 2) } },
+                            "Sedang" to { updateOverlayCrosshair { it.copy(enabled = true, sizeDp = 18, gapDp = 3) } },
+                            "Besar" to { updateOverlayCrosshair { it.copy(enabled = true, sizeDp = 26, gapDp = 5) } }
+                        )
+                    ),
+                    CYAN
+                )
+            }
+            "mode" -> {
+                subPanelTitle?.text = "Mode Game"
+                val statusChip = TextView(this).apply {
+                    text = "Hemat ${if (saverActive) "ON" else "OFF"} • AutoAdem ${if (autoCoolEnabled) "ON" else "OFF"} • Fokus1Game ${if (singleGameFocusActive) "ON" else "OFF"} • DND ${if (isDndActive()) "ON" else "OFF"}"
+                    setTextColor(TEXT_PRIMARY)
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9.5f))
+                    typeface = Typeface.MONOSPACE
+                    background = glassBg(FIELD_BG, 10, BORDER_SOFT)
+                    setPadding(dp(10), dp(6), dp(10), dp(6))
+                }
+                body.addView(statusChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(4)
+                })
+                fun refreshModeChip() {
+                    statusChip.text = "Hemat ${if (saverActive) "ON" else "OFF"} • AutoAdem ${if (autoCoolEnabled) "ON" else "OFF"} • Fokus1Game ${if (singleGameFocusActive) "ON" else "OFF"} • DND ${if (isDndActive()) "ON" else "OFF"}"
+                }
+                addSection(
+                    "PROFIL PERFORMA CEPAT",
+                    listOf(
+                        listOf(
+                            "Turbo" to {
+                                saverActive = false
+                                coolDownActive = false
+                                updateToggleStates()
+                                refreshModeChip()
+                                runOverlayToolCommand("Profil Turbo", GameSpaceManager.buildTuningScript(GamePerformanceProfile.PRO_GAMING, false, gamePkg, false))
+                            },
+                            "Seimbang" to {
+                                saverActive = false
+                                coolDownActive = false
+                                updateToggleStates()
+                                refreshModeChip()
+                                runOverlayToolCommand("Profil Seimbang", GameSpaceManager.buildTuningScript(GamePerformanceProfile.BALANCED, false, gamePkg, false))
+                            },
+                            "Hemat" to {
+                                quickSaverProfile()
+                                refreshModeChip()
+                            },
+                            "Mode Adem" to {
+                                quickToggleCoolDown()
+                                refreshModeChip()
+                            }
+                        )
+                    ),
+                    EMERALD
+                )
+                addSection(
+                    "KECERAHAN LAYAR CEPAT",
+                    listOf(
+                        listOf(
+                            "40%" to { runOverlayToolCommand("Kecerahan 40%", "settings put system screen_brightness_mode 0; settings put system screen_brightness 102") },
+                            "75%" to { runOverlayToolCommand("Kecerahan 75%", "settings put system screen_brightness_mode 0; settings put system screen_brightness 191") },
+                            "100%" to { runOverlayToolCommand("Kecerahan 100%", "settings put system screen_brightness_mode 0; settings put system screen_brightness 255") },
+                            "Auto" to { runOverlayToolCommand("Kecerahan Auto", "settings put system screen_brightness_mode 1") }
+                        )
+                    ),
+                    CYAN
+                )
+                addSection(
+                    "ANTI PANAS & FOKUS 1 GAME",
+                    listOf(
+                        listOf(
+                            "Fokus 1 Game" to {
+                                quickToggleSingleGameFocus()
+                                refreshModeChip()
+                            },
+                            "Auto-Adem 42°C" to {
+                                autoCoolEnabled = !autoCoolEnabled
+                                refreshModeChip()
+                                Toast.makeText(this, if (autoCoolEnabled) "Auto-Adem saat panas: AKTIF" else "Auto-Adem: MATI", Toast.LENGTH_SHORT).show()
+                            },
+                            "Fokus Notif" to {
+                                quickToggleFocusAntiNotif()
+                                refreshModeChip()
+                            }
+                        ),
+                        listOf(
+                            "Mode DND" to {
+                                quickToggleDnd()
+                                refreshModeChip()
+                            },
+                            "Keep Screen" to {
+                                keepScreenOn = !keepScreenOn
+                                val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                                hudParams?.let { lp ->
+                                    lp.flags = if (keepScreenOn) (lp.flags or flag) else (lp.flags and flag.inv())
+                                    hudRoot?.let { r -> runCatching { wm.updateViewLayout(r, lp) } }
+                                }
+                                miniParams?.let { bp ->
+                                    bp.flags = if (keepScreenOn) (bp.flags or flag) else (bp.flags and flag.inv())
+                                    miniRoot?.let { br -> runCatching { wm.updateViewLayout(br, bp) } }
+                                }
+                                Toast.makeText(this, if (keepScreenOn) "Layar Tetap Menyala: ON" else "Layar Tetap Menyala: OFF", Toast.LENGTH_SHORT).show()
+                            },
+                            "Adem Manual" to {
+                                quickToggleCoolDown()
+                                refreshModeChip()
+                            }
+                        )
+                    ),
+                    GOLD
+                )
+                addSection(
+                    "UTILITAS & SKRIP GAME",
+                    listOf(
+                        listOf(
+                            "Bersihkan RAM" to { quickCleanRam() },
+                            "Screenshot" to { quickScreenshot() },
+                            "Skrip (.sh)" to {
+                                setPanelOpen(false)
+                                runCatching { startActivity(Intent(this, ScriptPickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            }
+                        )
+                    ),
+                    EMERALD
+                )
+            }
+            "shell" -> {
+                subPanelTitle?.text = "Shell Terminal Mini"
+                val statusTv = TextView(this).apply {
+                    text = if (shell?.isPrivileged() == true) "Siap (${shell?.modeLabel()})" else "Mode Terbatas (Butuh Root / Shizuku)"
+                    setTextColor(MUTED)
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10f))
+                    setPadding(0, 0, 0, dp(6))
+                }
+                statusLine = statusTv
+                body.addView(statusTv)
+
+                val outTv = TextView(this).apply {
+                    text = output.toString().ifEmpty { "Terminal siap. Ketik perintah shell...\n" }
+                    setTextColor(TEXT_PRIMARY)
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(9.5f))
+                    typeface = Typeface.MONOSPACE
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                }
+                outputText = outTv
+                val scroll = ScrollView(this).apply {
+                    background = glassBg(FIELD_BG, 10, BORDER_SOFT)
+                    addView(outTv)
+                }
+                outputScroll = scroll
+                body.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(130)))
+
+                val cmdRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val et = EditText(this).apply {
+                    hint = "Ketik perintah (mis. wm size)..."
+                    setHintTextColor(MUTED)
+                    setTextColor(TEXT_PRIMARY)
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(10.5f))
+                    typeface = Typeface.MONOSPACE
+                    background = glassBg(FIELD_BG, 10, BORDER_CYAN)
+                    setPadding(dp(10), dp(7), dp(10), dp(7))
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    imeOptions = EditorInfo.IME_ACTION_SEND
+                    setOnFocusChangeListener { _, hasFocus -> setHudFocusable(hasFocus) }
+                    setOnEditorActionListener { _, actionId, _ ->
+                        if (actionId == EditorInfo.IME_ACTION_SEND) {
+                            submitInput(); true
+                        } else false
                     }
                 }
+                input = et
+                cmdRow.addView(et, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                cmdRow.addView(
+                    pillBtn("Kirim", EMERALD) { submitInput() },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(6)
+                    }
+                )
+                body.addView(cmdRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(8)
+                })
             }
-        } else {
-            r.background = buildEdgeSurfaceBg(false)
         }
+    }
 
-        toggleBtn?.text = if (isDockedRight) "›" else "‹"
-        lp.width = if (expanded) totalW else WindowManager.LayoutParams.WRAP_CONTENT
-        lp.x = if (isDockedRight) (screenW - totalW).coerceAtLeast(0) else 0
-        lp.y = lp.y.coerceIn(dp(8), (screenH - dp(84)).coerceAtLeast(dp(24)))
-        runCatching { wm.updateViewLayout(r, lp) }
+    private fun setHudFocusable(focusable: Boolean) {
+        val lp = hudParams ?: return
+        val r = hudRoot ?: return
+        val nextFlags = if (focusable) {
+            (lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv())
+        } else {
+            lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        if (lp.flags != nextFlags) {
+            lp.flags = nextFlags
+            runCatching { wm.updateViewLayout(r, lp) }
+        }
     }
 
     private fun setPanelOpen(open: Boolean) {
         panelOpen = open
-        edgeHandleView?.visibility = if (open) View.GONE else View.VISIBLE
-        panel?.visibility = if (open) View.VISIBLE else View.GONE
-        if (!open) {
-            activeSideMenu = null
-            sideFlyout?.visibility = View.GONE
-            sideMenuViews.values.forEach { it.second.visibility = View.GONE }
-            sideMenuButtons.values.forEach { styleToggle(it, false, CYAN) }
-        }
-        val lp = params ?: return
-        if (!open) {
-            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        }
-        snapToEdge(expanded = open)
-    }
+        val hud = hudRoot
+        val mini = miniRoot
 
-    private fun setWindowFocusable(focusable: Boolean) {
-        val lp = params ?: return
-        lp.flags = if (focusable) {
-            lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-        } else {
-            lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        }
-        runCatching { root?.let { wm.updateViewLayout(it, lp) } }
-    }
+        if (open) {
+            updateToggleStates()
+            mini?.animate()?.cancel()
+            mini?.visibility = View.GONE
 
-    private fun hideKeyboard() {
-        val e = input ?: return
-        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(e.windowToken, 0)
-        e.clearFocus()
-    }
+            hud?.let { h ->
+                h.animate().cancel()
+                h.visibility = View.VISIBLE
+                h.alpha = 0f
+                h.scaleX = 0.94f
+                h.scaleY = 0.94f
+                h.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(220L)
+                    .setInterpolator(DecelerateInterpolator(1.6f))
+                    .start()
 
-    private fun submitCommand() {
-        val cmd = input?.text?.toString()?.trim().orEmpty()
-        if (cmd.isEmpty()) return
-        input?.setText("")
-        hideKeyboard()
-        setWindowFocusable(false)
-        runCommand(cmd)
-    }
-
-    private fun appendOutput(text: String) {
-        output.append(text)
-        if (output.length > MAX_OUTPUT_CHARS) output.delete(0, output.length - MAX_OUTPUT_CHARS)
-        outputText?.text = output.toString()
-        val lastLine = text.trim().lineSequence().lastOrNull { it.isNotBlank() }
-        if (!lastLine.isNullOrBlank()) {
-            statusLine?.text = lastLine
-        }
-        outputScroll?.post { outputScroll?.fullScroll(View.FOCUS_DOWN) }
-    }
-
-    private suspend fun collectToOutput(flow: Flow<ShellStreamEvent>) {
-        flow.collect { ev ->
-            when (ev) {
-                is ShellStreamEvent.Stdout -> appendOutput(ev.text)
-                is ShellStreamEvent.Stderr -> appendOutput(ev.text)
-                is ShellStreamEvent.Info -> appendOutput(ev.text + "\n")
-                is ShellStreamEvent.Completed -> appendOutput("[exit ${ev.exitCode}]\n")
-            }
-        }
-    }
-
-    private fun runCommand(cmd: String) {
-        val sh = shell ?: return
-        if (runJob?.isActive == true) {
-            appendOutput("Masih ada proses berjalan. Tekan Stop dulu.\n")
-            return
-        }
-        appendOutput("\$ $cmd\n")
-        runJob = scope.launch {
-            try {
-                collectToOutput(sh.runCommand(cmd))
-            } catch (c: CancellationException) {
-                appendOutput("[dihentikan]\n")
-                throw c
-            } catch (e: Exception) {
-                appendOutput("Error: ${e.message}\n")
-            }
-        }
-    }
-
-    private fun runScriptFiles(paths: List<String>) {
-        val sh = shell ?: return
-        if (runJob?.isActive == true) {
-            appendOutput("Masih ada proses berjalan. Tekan Stop dulu.\n")
-            return
-        }
-        runJob = scope.launch {
-            try {
-                for (path in paths) {
-                    val file = File(path)
-                    val content = withContext(Dispatchers.IO) { runCatching { file.readText() }.getOrNull() }
-                    if (content == null) {
-                        appendOutput("Gagal membaca ${file.name}\n")
-                        continue
-                    }
-                    appendOutput("▶ Pasang & jalankan ${file.name}\n")
-                    collectToOutput(sh.runScript(content))
-                    withContext(Dispatchers.IO) { runCatching { file.delete() } }
+                hudTopBanner?.let { b ->
+                    b.animate().cancel()
+                    b.translationY = -dp(14).toFloat()
+                    b.alpha = 0f
+                    b.animate().translationY(0f).alpha(1f).setDuration(240L).setInterpolator(DecelerateInterpolator()).start()
                 }
-            } catch (c: CancellationException) {
-                appendOutput("[dihentikan]\n")
-                throw c
-            } catch (e: Exception) {
-                appendOutput("Error: ${e.message}\n")
+                hudLeftDock?.let { d ->
+                    d.animate().cancel()
+                    d.translationX = -dp(18).toFloat()
+                    d.alpha = 0f
+                    d.animate().translationX(0f).alpha(1f).setDuration(240L).setInterpolator(DecelerateInterpolator()).start()
+                }
+                listOfNotNull(homePerfCard, homeQuickToolsCard, subPanelCard)
+                    .filter { it.visibility == View.VISIBLE }
+                    .forEach { card ->
+                        card.animate().cancel()
+                        card.translationY = dp(12).toFloat()
+                        card.alpha = 0f
+                        card.animate().translationY(0f).alpha(1f).setDuration(250L).setInterpolator(DecelerateInterpolator()).start()
+                    }
+            }
+        } else {
+            setHudFocusable(false)
+            input?.clearFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)
+                ?.hideSoftInputFromWindow(input?.windowToken, 0)
+
+            if (hud != null && hud.visibility == View.VISIBLE) {
+                hud.animate().cancel()
+                hud.animate()
+                    .alpha(0f)
+                    .scaleX(0.95f)
+                    .scaleY(0.95f)
+                    .setDuration(150L)
+                    .setInterpolator(AccelerateInterpolator())
+                    .withEndAction {
+                        if (!panelOpen) {
+                            hud.visibility = View.GONE
+                            hud.alpha = 1f
+                            hud.scaleX = 1f
+                            hud.scaleY = 1f
+                        }
+                    }
+                    .start()
+            } else {
+                hud?.visibility = View.GONE
+            }
+
+            mini?.let { m ->
+                m.animate().cancel()
+                m.visibility = View.VISIBLE
+                m.alpha = 0f
+                m.scaleX = 0.85f
+                m.scaleY = 0.85f
+                m.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(190L)
+                    .setInterpolator(OvershootInterpolator(1.2f))
+                    .start()
             }
         }
     }
 
-    private fun stopRunning() {
-        if (runJob?.isActive == true) runJob?.cancel() else appendOutput("Tidak ada proses yang berjalan.\n")
-    }
-
-    private fun pickScript() {
-        val i = Intent(this, ScriptPickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { startActivity(i) }.onFailure {
-            appendOutput("Tidak bisa membuka pemilih file: ${it.message}\n")
-        }
-    }
-
-    // ---------- Pemantauan FPS / CPU / GPU / RAM / PING ----------
+    // ---------- Monitoring & Telemetri ----------
 
     private fun isSystemOrLauncher(pkg: String?): Boolean {
         if (pkg.isNullOrBlank()) return true
@@ -1286,11 +1533,10 @@ class OverlayService : Service() {
     private fun startMonitoring() {
         val sh = OverlayShell(applicationContext)
         shell = sh
-        if (!sh.isPrivileged()) {
-            appendOutput(
-                "Shizuku belum aktif: shell berjalan dengan hak terbatas. " +
-                    "CPU/GPU dan FPS game mungkin tidak terbaca.\n"
-            )
+        statusLine?.text = "Memeriksa Root / Shizuku..."
+        scope.launch {
+            sh.ensureRootChecked()
+            statusLine?.text = "Siap (${sh.modeLabel()})"
         }
 
         val monitor = FpsMonitor(applicationContext, null, sh.shizuku).also { it.start() }
@@ -1313,12 +1559,18 @@ class OverlayService : Service() {
                 if (!gamePkg.isNullOrBlank()) {
                     val isExited = !fg.isNullOrBlank() && fg != gamePkg && !isSystemOrLauncher(fg)
                     withContext(Dispatchers.Main) {
-                        root?.visibility = if (isExited) View.GONE else View.VISIBLE
+                        if (isExited) {
+                            miniRoot?.visibility = View.GONE
+                            hudRoot?.visibility = View.GONE
+                        } else {
+                            miniRoot?.visibility = if (panelOpen) View.GONE else View.VISIBLE
+                            hudRoot?.visibility = if (panelOpen) View.VISIBLE else View.GONE
+                        }
                     }
                 }
 
                 val raw = withContext(Dispatchers.IO) {
-                    runCatching { sh.readStdout(OverlayStatsReader.STATS_COMMAND) }.getOrDefault("")
+                    try { sh.readStdout(OverlayStatsReader.STATS_COMMAND) } catch (_: Exception) { "" }
                 }
                 val reading = statsReader.parse(raw)
                 cpu = reading.cpuPercent ?: cpu
@@ -1345,16 +1597,19 @@ class OverlayService : Service() {
         if (tempC > maxTempC) maxTempC = tempC
     }
 
-    /** Dipanggil tiap 2 detik: catat data sesi + grafik dan evaluasi peringatan. */
     private fun onSample() {
         val systemFps = if (fpsSource != "UI") fps else 0
         if (systemFps > 0) fpsSamples.add(systemFps)
-        PrimeLive.push(LiveSample(systemFps, cpu, tempC))
+        val graphVal = if (fps > 0) fps else (cpu ?: 45)
+        sparkHistory.add(graphVal)
+        if (sparkHistory.size > 30) sparkHistory.removeAt(0)
+        sparklineView?.updateData(sparkHistory)
 
+        PrimeLive.push(LiveSample(systemFps, cpu, tempC))
         lowFpsStreak = if (systemFps in 1..29) lowFpsStreak + 1 else 0
 
         val primaryAlert = when {
-            tempC >= HOT_TEMP_C -> "⚠ ${"%.1f".format(tempC)}°C Panas! Tap untuk Mode Adem"
+            tempC >= HOT_TEMP_C -> "⚠ ${"%.1f".format(tempC)}°C Panas! Tap Mode Adem"
             tempC >= WARN_TEMP_C -> "⚠ ${"%.1f".format(tempC)}°C Rawan Throttle (Tap Adem)"
             !charging && batteryPct in 1..LOW_BATTERY -> "⚠ Baterai tinggal $batteryPct%"
             lowFpsStreak >= 3 -> "⚠ FPS rendah ($systemFps)"
@@ -1368,203 +1623,517 @@ class OverlayService : Service() {
             }
         }
         val now = System.currentTimeMillis()
-        if (tempC >= HOT_TEMP_C && now - lastHotToast > 120_000L) {
+        if (autoCoolEnabled && !coolDownActive && tempC >= HOT_TEMP_C) {
+            autoCoolTriggered = true
+            quickToggleCoolDown()
+            Toast.makeText(this, "❄️ Auto-Adem aktif (${"%.1f".format(tempC)}°C) cegah lag panas", Toast.LENGTH_SHORT).show()
+        } else if (autoCoolTriggered && coolDownActive && tempC in 1f..37.5f) {
+            autoCoolTriggered = false
+            quickToggleCoolDown()
+            Toast.makeText(this, "Suhu normal (${"%.1f".format(tempC)}°C), Mode Adem selesai", Toast.LENGTH_SHORT).show()
+        } else if (tempC >= HOT_TEMP_C && now - lastHotToast > 120_000L) {
             lastHotToast = now
-            Toast.makeText(this, "Suhu perangkat ${"%.1f".format(tempC)}°C. Pertimbangkan profil Hemat.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Suhu ${"%.1f".format(tempC)}°C tinggi! Ketuk Mode Adem di HUD.", Toast.LENGTH_LONG).show()
+        }
+
+        if (singleGameFocusActive && now - lastFocusSweepMs >= 20_000L) {
+            lastFocusSweepMs = now
+            sweepOtherBackgroundApps()
         }
     }
 
     private fun renderStats() {
         val mi = ActivityManager.MemoryInfo()
         getSystemService(ActivityManager::class.java).getMemoryInfo(mi)
-        val ramGb = mi.availMem / 1_073_741_824.0
+        val usedGb = (mi.totalMem - mi.availMem) / 1_073_741_824.0
+        val totalGb = mi.totalMem / 1_073_741_824.0
 
         val accent = when {
             tempC >= HOT_TEMP_C -> RED
             fps in 1..29 -> GOLD
-            else -> GREEN
+            else -> EMERALD
         }
-        (edgeAccentBar?.background as? GradientDrawable)?.setColor(accent)
-        edgeMiniFpsText?.apply {
-            text = if (fps > 0) "$fps" else "⚡"
-            setTextColor(accent)
+        (miniDot?.background as? GradientDrawable)?.setColor(accent)
+        val pingStr = pingMs?.let { "${it}ms" } ?: "--ms"
+        val fpsStr = if (fps > 0) "$fps FPS" else "-- FPS"
+        val batStr = if (batteryPct > 0) "$batteryPct%" else "--%"
+
+        miniText?.text = "$pingStr  |  $fpsStr  |  $batStr"
+        topStatusText?.text = "$pingStr  |  $fpsStr  |  $batStr"
+
+        val fpsColor = when {
+            fps in 1..29 -> RED
+            fps in 30..44 -> GOLD
+            else -> EMERALD
         }
-
-        val primaryItems = ArrayList<String>()
-        if (config.showFps) primaryItems += "FPS ${if (fps > 0) "$fps" else "--"}"
-        if (config.showCpu) primaryItems += "CPU ${cpu?.let { "$it%" } ?: "--"}"
-        if (config.showRam) primaryItems += "RAM ${"%.1f".format(ramGb)}G"
-
-        val secondaryItems = ArrayList<String>()
-        if (config.showGpu) secondaryItems += "GPU ${gpu?.let { "$it%" } ?: "--"}"
-        if (config.showTemp) secondaryItems += "${"%.1f".format(tempC)}°C"
-        if (config.showBattery) secondaryItems += "BAT $batteryPct%"
-        if (config.showPing) secondaryItems += "PING ${pingMs?.let { "${it}ms" } ?: "--"}"
-
-        statsText?.apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, spPx(config.textSizeSp.toFloat().coerceIn(9.5f, 12.5f)))
-            setTextColor(accent)
-            text = if (primaryItems.isEmpty()) "GAME PRIME" else primaryItems.joinToString(" • ")
+        perfFpsVal?.apply {
+            text = if (fps > 0) "$fps" else "--"
+            setTextColor(fpsColor)
         }
-        subStatsText?.apply {
-            visibility = if (secondaryItems.isEmpty()) View.GONE else View.VISIBLE
-            text = secondaryItems.joinToString(" • ")
+        perfPingVal?.apply {
+            text = pingStr
+            setTextColor(if ((pingMs ?: 0) > 110) GOLD else EMERALD)
         }
-
-        updateToggleChipStates()
-        val bgAlpha = (config.opacityPercent * 255 / 100).coerceIn(130, 245)
-        root?.background?.alpha = bgAlpha
+        perfCpuVal?.text = cpu?.let { "$it%" } ?: "--%"
+        perfRamVal?.text = "${"%.1f".format(usedGb)} / ${"%.1f".format(totalGb)} GB"
+        perfTempVal?.apply {
+            text = if (tempC > 0f) "${"%.1f".format(tempC)}°C" else "--°C"
+            setTextColor(if (tempC >= WARN_TEMP_C) RED else GOLD)
+        }
+        perfGpuVal?.text = gpu?.let { "$it%" } ?: "--%"
+        perfBatVal?.apply {
+            text = if (batteryPct > 0) "$batteryPct%${if (charging) " ⚡" else ""}" else "--%"
+            setTextColor(if (!charging && batteryPct in 1..LOW_BATTERY) RED else EMERALD)
+        }
     }
 
-    private fun styleToggle(view: TextView?, active: Boolean, activeColor: Int) {
-        view ?: return
-        view.setTextColor(if (active) Color.rgb(10, 14, 20) else Color.WHITE)
-        view.background = roundedBg(
-            if (active) activeColor else CHIP_BG,
-            8,
-            if (active) activeColor else Color.argb(85, 155, 155, 168)
-        )
-    }
-
-    private fun updateToggleChipStates() {
-        val aimOn = PrimeStore.loadCrosshairConfig(this).enabled
+    private fun updateToggleStates() {
+        val chOn = PrimeStore.loadCrosshairConfig(this).enabled
         val nm = getSystemService(NotificationManager::class.java)
-        val dndOn = nm != null && nm.isNotificationPolicyAccessGranted &&
-            nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
-
-        styleToggle(aimChip, aimOn, GREEN)
-        styleToggle(dndChip, dndOn, CYAN)
-        styleToggle(saverChip, saverActive, GOLD)
-        styleToggle(coolDownChip, coolDownActive, CYAN)
-        styleToggle(focusChip, focusAntiNotifActive, GREEN)
+        val dndOn = nm.isNotificationPolicyAccessGranted && nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+        styleTile(quickChTile, chOn, EMERALD)
+        styleTile(quickCoolTile, coolDownActive, CYAN)
+        styleTile(quickFocusTile, focusAntiNotifActive, EMERALD)
+        quickDndBtn?.background = glassBg(if (dndOn) Color.argb(48, 56, 189, 248) else GLASS_TILE, 10, if (dndOn) CYAN else BORDER_CYAN)
+        quickSaverBtn?.background = glassBg(if (saverActive) Color.argb(48, 244, 184, 96) else GLASS_TILE, 10, if (saverActive) GOLD else BORDER_SOFT)
+        quickFixLagBtn?.apply {
+            text = if (fixLagVvipActive) "⚡ FixLag VVIP: AKTIF" else "⚡ FixLag VVIP • Lancar Maksimal"
+            background = glassBg(if (fixLagVvipActive) Color.argb(56, 30, 230, 163) else GLASS_TILE, 10, if (fixLagVvipActive) EMERALD else BORDER_SOFT)
+            setTextColor(if (fixLagVvipActive) EMERALD else TEXT_PRIMARY)
+        }
     }
 
-    // ---------- Tombol cepat ----------
+    // ---------- Aksi & Perintah Shell ----------
+
+    private fun runRootKernelCommand(label: String, command: String) {
+        if (!RootAccessManager.isRootActive(this)) {
+            Toast.makeText(this, "Aktivasi Root (Level 3) di menu Home terlebih dahulu untuk memakai $label.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val sh = shell ?: return
+        scope.launch {
+            val isRoot = sh.ensureRootChecked()
+            if (!isRoot) {
+                Toast.makeText(this@OverlayService, "Izin Root (su) belum aktif. Cek aktivasi Root di menu Home.", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            appendOutput("[ROOT] $label...\n")
+            try { collectToOutput(sh.runCommand(command)) } catch (c: CancellationException) { throw c } catch (_: Exception) {}
+            Toast.makeText(this@OverlayService, "$label diterapkan (Root LV 3)", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private fun runOverlayToolCommand(label: String, command: String) {
         val sh = shell ?: return
-        if (runJob?.isActive == true) {
-            Toast.makeText(this, "Masih ada proses berjalan…", Toast.LENGTH_SHORT).show()
+        if (!sh.isPrivileged()) {
+            Toast.makeText(this, "$label butuh Shizuku / ADB aktif.", Toast.LENGTH_SHORT).show()
             return
         }
-        appendOutput("▶ $label…\n")
+        appendOutput("[HUD] $label...\n")
+        scope.launch {
+            try { collectToOutput(sh.runCommand(command)) } catch (c: CancellationException) { throw c } catch (_: Exception) {}
+            Toast.makeText(this@OverlayService, "$label diterapkan", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun runOverlayTargetCommand(label: String, builder: (String) -> String) {
+        val pkg = gamePkg?.takeIf { it.isNotBlank() } ?: detectedGamePkg?.takeIf { it.isNotBlank() }
+        if (pkg == null) {
+            Toast.makeText(this, "Buka game terlebih dahulu.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runOverlayToolCommand(label, builder(pkg))
+    }
+
+    private fun submitInput() {
+        val et = input ?: return
+        val cmd = et.text.toString().trim()
+        if (cmd.isEmpty()) return
+        et.setText("")
+        runCommand(cmd)
+    }
+
+    private fun runCommand(cmd: String) {
+        val sh = shell ?: return
+        if (runJob?.isActive == true) return
+        appendOutput("$ $cmd\n")
         runJob = scope.launch {
             try {
-                collectToOutput(sh.runCommand(command))
-                Toast.makeText(this@OverlayService, "$label diterapkan", Toast.LENGTH_SHORT).show()
+                collectToOutput(sh.runCommand(cmd))
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
                 appendOutput("Error: ${e.message}\n")
-                Toast.makeText(this@OverlayService, "Gagal: ${e.message}", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    private fun runScriptFiles(paths: List<String>) {
+        val sh = shell ?: return
+        runJob?.cancel()
+        runJob = scope.launch {
+            for (path in paths) {
+                val file = File(path)
+                if (!file.isFile) continue
+                appendOutput("▶ ${file.name}\n")
+                val body = withContext(Dispatchers.IO) { file.readText() }
+                try {
+                    collectToOutput(sh.runScript(body))
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    appendOutput("Error: ${e.message}\n")
+                }
+            }
+        }
+    }
+
+    private suspend fun collectToOutput(flow: Flow<ShellStreamEvent>) {
+        flow.collect { ev ->
+            when (ev) {
+                is ShellStreamEvent.Stdout -> appendOutput(ev.text)
+                is ShellStreamEvent.Stderr -> appendOutput(ev.text)
+                is ShellStreamEvent.Info -> appendOutput(ev.text + "\n")
+                is ShellStreamEvent.Completed -> appendOutput("[exit ${ev.exitCode}]\n")
+            }
+        }
+    }
+
+    private fun appendOutput(s: String) {
+        output.append(s)
+        if (output.length > MAX_OUTPUT_CHARS) output.delete(0, output.length - MAX_OUTPUT_CHARS)
+        outputText?.text = output.toString()
+        outputScroll?.post { outputScroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun sweepOtherBackgroundApps(): Int {
+        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        var killed = 0
+        am.runningAppProcesses?.forEach { proc ->
+            val pkg = proc.pkgList?.firstOrNull() ?: return@forEach
+            if (!isSystemOrLauncher(pkg) && pkg != gamePkg && pkg != detectedGamePkg) {
+                runCatching { am.killBackgroundProcesses(pkg); killed++ }
+            }
+        }
+        return killed
+    }
+
+    private fun quickToggleSingleGameFocus() {
+        singleGameFocusActive = !singleGameFocusActive
+        lastFocusSweepMs = System.currentTimeMillis()
+        val killed = if (singleGameFocusActive) sweepOtherBackgroundApps() else 0
+
+        if (singleGameFocusActive && !focusAntiNotifActive) {
+            focusAntiNotifActive = true
+        } else if (!singleGameFocusActive && focusAntiNotifActive) {
+            focusAntiNotifActive = false
+        }
+
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm.isNotificationPolicyAccessGranted) {
+            runCatching {
+                nm.setInterruptionFilter(
+                    if (singleGameFocusActive) NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                    else NotificationManager.INTERRUPTION_FILTER_ALL
+                )
+            }
+        }
+        updateToggleStates()
+
+        val sh = shell
+        val targetPkg = gamePkg?.takeIf { it.isNotBlank() } ?: detectedGamePkg?.takeIf { it.isNotBlank() }
+        if (sh == null || !sh.isPrivileged()) {
+            Toast.makeText(
+                this,
+                if (singleGameFocusActive) "Fokus 1 Game ON ($killed app latar ditutup)" else "Fokus 1 Game OFF",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val cmd = if (singleGameFocusActive) {
+            buildString {
+                append("am kill-all >/dev/null 2>&1 || true; ")
+                append("settings put global heads_up_notifications_enabled 0 >/dev/null 2>&1 || true; ")
+                append("settings put global activity_manager_constants max_cached_processes=2 >/dev/null 2>&1 || true")
+                if (!targetPkg.isNullOrBlank()) {
+                    append("; cmd game mode performance $targetPkg >/dev/null 2>&1 || true")
+                    append("; cmd appops set $targetPkg RUN_IN_BACKGROUND allow >/dev/null 2>&1 || true")
+                }
+            }
+        } else {
+            buildString {
+                append("settings put global heads_up_notifications_enabled 1 >/dev/null 2>&1 || true; ")
+                append("settings delete global activity_manager_constants >/dev/null 2>&1 || true")
+                if (!targetPkg.isNullOrBlank()) {
+                    append("; cmd game mode standard $targetPkg >/dev/null 2>&1 || true")
+                }
+            }
+        }
+        appendOutput(if (singleGameFocusActive) "[HUD] Fokus 1 Game AKTIF (Lock RAM + Anti-Notif)...\n" else "[HUD] Fokus 1 Game OFF...\n")
+        scope.launch {
+            try { collectToOutput(sh.runCommand(cmd)) } catch (c: CancellationException) { throw c } catch (_: Exception) {}
+            Toast.makeText(
+                this@OverlayService,
+                if (singleGameFocusActive) "🎯 Fokus 1 Game Aktif ($killed proses ditutup)" else "Fokus 1 Game dimatikan",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun quickFixLagVvip() {
+        fixLagVvipActive = !fixLagVvipActive
+        if (fixLagVvipActive) {
+            saverActive = false
+            coolDownActive = false
+        }
+        updateToggleStates()
+
+        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        var killed = 0
+        am.runningAppProcesses?.forEach { proc ->
+            val pkg = proc.pkgList?.firstOrNull() ?: return@forEach
+            if (!isSystemOrLauncher(pkg) && pkg != gamePkg && pkg != detectedGamePkg) {
+                runCatching { am.killBackgroundProcesses(pkg); killed++ }
+            }
+        }
+
+        val sh = shell
+        val targetPkg = gamePkg?.takeIf { it.isNotBlank() } ?: detectedGamePkg?.takeIf { it.isNotBlank() }
+        if (sh == null || !sh.isPrivileged()) {
+            Toast.makeText(
+                this,
+                if (fixLagVvipActive) "FixLag RAM dibersihkan ($killed proses). Aktifkan Shizuku untuk mode penuh." else "FixLag VVIP dimatikan.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val cmd = if (fixLagVvipActive) {
+            buildString {
+                append("am kill-all >/dev/null 2>&1 || true; ")
+                append("pm trim-caches 999G >/dev/null 2>&1 || true; ")
+                append("cmd power set-fixed-performance-mode-enabled true 2>/dev/null || true; ")
+                append("settings put global activity_manager_constants max_cached_processes=4 >/dev/null 2>&1 || true; ")
+                append("settings put global window_animation_scale 0.0 >/dev/null 2>&1 || true; ")
+                append("settings put global transition_animation_scale 0.0 >/dev/null 2>&1 || true; ")
+                append("settings put global animator_duration_scale 0.0 >/dev/null 2>&1 || true; ")
+                append("settings put system pointer_speed 5 >/dev/null 2>&1 || true; ")
+                append("settings put secure long_press_timeout 180 >/dev/null 2>&1 || true")
+                if (sh.hasRoot) {
+                    append("; sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true")
+                    append("; echo 10 > /proc/sys/vm/swappiness 2>/dev/null || true")
+                    append("; for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo performance > \$g 2>/dev/null; done")
+                    append("; echo performance > /sys/class/kgsl/kgsl-3d0/devfreq/governor 2>/dev/null || true")
+                }
+                if (!targetPkg.isNullOrBlank()) {
+                    append("; cmd game mode performance $targetPkg >/dev/null 2>&1 || true")
+                    append("; cmd package compile -m speed-profile -f $targetPkg >/dev/null 2>&1 || true")
+                }
+            }
+        } else {
+            buildString {
+                append("cmd power set-fixed-performance-mode-enabled false 2>/dev/null || true; ")
+                append("settings delete global activity_manager_constants >/dev/null 2>&1 || true; ")
+                append("settings put global window_animation_scale 1.0 >/dev/null 2>&1 || true; ")
+                append("settings put global transition_animation_scale 1.0 >/dev/null 2>&1 || true; ")
+                append("settings put global animator_duration_scale 1.0 >/dev/null 2>&1 || true; ")
+                append("settings put system pointer_speed 0 >/dev/null 2>&1 || true; ")
+                append("settings put secure long_press_timeout 400 >/dev/null 2>&1 || true")
+                if (sh.hasRoot) {
+                    append("; for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo schedutil > \$g 2>/dev/null; done")
+                    append("; echo msm-adreno-tz > /sys/class/kgsl/kgsl-3d0/devfreq/governor 2>/dev/null || true")
+                    append("; echo 60 > /proc/sys/vm/swappiness 2>/dev/null || true")
+                }
+                if (!targetPkg.isNullOrBlank()) {
+                    append("; cmd game mode standard $targetPkg >/dev/null 2>&1 || true")
+                }
+            }
+        }
+
+        appendOutput(if (fixLagVvipActive) "[HUD] FixLag VVIP AKTIF (Kill BG + Trim + Perf + ART + Touch)...\n" else "[HUD] FixLag VVIP OFF (Normal)...\n")
+        scope.launch {
+            try { collectToOutput(sh.runCommand(cmd)) } catch (c: CancellationException) { throw c } catch (_: Exception) {}
+            Toast.makeText(
+                this@OverlayService,
+                if (fixLagVvipActive) "⚡ FixLag VVIP Aktif ($killed proses dibersihkan)" else "FixLag VVIP dimatikan",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
     private fun quickCleanRam() {
-        scope.launch {
-            withContext(Dispatchers.IO) { runCatching { gameModeOn(this@OverlayService, false, true) } }
-            appendOutput("RAM dibersihkan.\n")
-        }
-    }
-
-    private fun quickScreenshot() {
-        val sh = shell ?: return
-        if (runJob?.isActive == true) {
-            appendOutput("Masih ada proses berjalan. Tekan Stop dulu.\n")
-            return
-        }
-        val path = "/sdcard/Pictures/GamePrime_${System.currentTimeMillis()}.png"
-        runJob = scope.launch {
-            try {
-                root?.visibility = View.INVISIBLE
-                delay(400)
-                appendOutput("Mengambil screenshot…\n")
-                collectToOutput(sh.runCommand("mkdir -p /sdcard/Pictures; screencap -p $path && echo \"Tersimpan: $path\""))
-            } catch (c: CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                appendOutput("Error: ${e.message}\n")
-            } finally {
-                root?.visibility = View.VISIBLE
+        val am = getSystemService(ActivityManager::class.java)
+        val wl = PrimeStore.ramWhitelist(this) + setOfNotNull(gamePkg, packageName)
+        var killed = 0
+        @Suppress("DEPRECATION")
+        am.getRunningAppProcesses()?.forEach { p ->
+            if (p.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE) {
+                p.pkgList?.filter { it !in wl }?.forEach { pkg ->
+                    am.killBackgroundProcesses(pkg)
+                    killed++
+                }
             }
         }
+        Toast.makeText(this, "RAM dibersihkan ($killed proses).", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun isDndActive(): Boolean {
+        val nm = getSystemService(NotificationManager::class.java)
+        return nm.isNotificationPolicyAccessGranted && nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
     }
 
     private fun quickToggleDnd() {
         val nm = getSystemService(NotificationManager::class.java)
-        if (nm == null || !nm.isNotificationPolicyAccessGranted) {
-            appendOutput("Akses Jangan Ganggu belum diizinkan.\n")
+        if (!nm.isNotificationPolicyAccessGranted) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Toast.makeText(this, "Izinkan akses DND terlebih dahulu.", Toast.LENGTH_SHORT).show()
             return
         }
-        val active = nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
-        nm.setInterruptionFilter(
-            if (active) NotificationManager.INTERRUPTION_FILTER_ALL else NotificationManager.INTERRUPTION_FILTER_PRIORITY
-        )
-        appendOutput(if (active) "Jangan Ganggu dimatikan.\n" else "Jangan Ganggu aktif.\n")
-        updateToggleChipStates()
+        val on = nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
+        nm.setInterruptionFilter(if (on) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL)
+        Toast.makeText(this, if (on) "Mode DND aktif" else "Mode DND mati", Toast.LENGTH_SHORT).show()
+        updateToggleStates()
     }
 
     private fun quickSaverProfile() {
         val sh = shell ?: return
-        if (runJob?.isActive == true) {
-            appendOutput("Masih ada proses berjalan. Tekan Stop dulu.\n")
-            return
-        }
+        saverActive = !saverActive
+        updateToggleStates()
+        val p = if (saverActive) GamePerformanceProfile.BATTERY_SAVER else GamePerformanceProfile.BALANCED
+        runOverlayToolCommand(if (saverActive) "Profil Hemat" else "Profil Seimbang", GameSpaceManager.buildTuningScript(p, false, gamePkg, false))
+    }
+
+    private fun quickScreenshot() {
+        val sh = shell ?: return
         if (!sh.isPrivileged()) {
-            appendOutput("Profil Hemat butuh Shizuku aktif.\n")
+            Toast.makeText(this, "Screenshot butuh Shizuku / ADB aktif.", Toast.LENGTH_SHORT).show()
             return
         }
-        val nextState = !saverActive
-        saverActive = nextState
-        updateToggleChipStates()
-        val targetProfile = if (nextState) GamePerformanceProfile.BATTERY_SAVER else GamePerformanceProfile.BALANCED
-        appendOutput(if (nextState) "▶ Menerapkan profil Hemat Daya…\n" else "▶ Kembali ke profil Seimbang…\n")
-        val script = GameSpaceManager.buildTuningScript(targetProfile, true, null, true)
-        runJob = scope.launch {
-            try {
-                collectToOutput(sh.runScript(script))
-            } catch (c: CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                appendOutput("Error: ${e.message}\n")
-            }
+        val name = "GamePrime_${System.currentTimeMillis()}.png"
+        val cmd = "mkdir -p /sdcard/Pictures/GamePrime && screencap -p /sdcard/Pictures/GamePrime/$name && echo 'Disimpan: Pictures/GamePrime/$name'"
+        setPanelOpen(false)
+        scope.launch {
+            delay(250L)
+            try { collectToOutput(sh.runCommand(cmd)) } catch (c: CancellationException) { throw c } catch (_: Exception) {}
+            Toast.makeText(this@OverlayService, "Screenshot disimpan ke Pictures/GamePrime/$name", Toast.LENGTH_SHORT).show()
         }
     }
 
-    // ---------- Keluar dari game ----------
+    private fun applyAutoProfileIfEnabled(pkg: String?) {
+        if (pkg.isNullOrBlank()) return
+        val ap = PrimeStore.loadGameAutoProfile(this, pkg)
+        if (!ap.enabled) return
+        if (ap.autoCrosshair) {
+            val cur = PrimeStore.loadCrosshairConfig(this)
+            PrimeStore.saveCrosshairConfig(this, cur.copy(enabled = true, style = ap.crosshairStyle, colorHex = ap.crosshairColor))
+        }
+        val cmds = mutableListOf<String>()
+        if (ap.touchBoost) cmds += "settings put system pointer_speed 7; settings put secure long_press_timeout 150"
+        if (ap.focusAntiNotif) {
+            focusAntiNotifActive = true
+            cmds += "settings put global heads_up_notifications_enabled 0"
+        }
+        if (ap.coolDownMode) {
+            coolDownActive = true
+            cmds += "settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 60.0; settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.0; am kill-all"
+        } else if (ap.targetHz != "default") {
+            cmds += "settings put system min_refresh_rate ${ap.targetHz}.0; settings put system peak_refresh_rate ${ap.targetHz}.0"
+        }
+        updateToggleStates()
+        if (cmds.isNotEmpty()) runOverlayToolCommand("Auto-Profile aktif", cmds.joinToString("; "))
+    }
+
+    private fun quickToggleCoolDown() {
+        coolDownActive = !coolDownActive
+        updateToggleStates()
+        if (coolDownActive) {
+            runOverlayToolCommand(
+                "Mode Adem ON (60Hz + Trim BG)",
+                "cmd power set-fixed-performance-mode-enabled false 2>/dev/null || true; settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 60.0; settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.0; am kill-all"
+            )
+        } else {
+            runOverlayToolCommand(
+                "Mode Adem OFF (Normal)",
+                "settings delete system min_refresh_rate; settings delete system peak_refresh_rate; settings put global window_animation_scale 1.0; settings put global transition_animation_scale 1.0; settings put global animator_duration_scale 1.0"
+            )
+        }
+    }
+
+    private fun quickToggleFocusAntiNotif() {
+        focusAntiNotifActive = !focusAntiNotifActive
+        updateToggleStates()
+        val v = if (focusAntiNotifActive) 0 else 1
+        runOverlayToolCommand(
+            if (focusAntiNotifActive) "Fokus Anti-Notif ON" else "Fokus Anti-Notif OFF",
+            "settings put global heads_up_notifications_enabled $v"
+        )
+    }
+
+    private fun quickResetDns() {
+        runOverlayToolCommand(
+            "Reset & Reconnect DNS",
+            "settings put global private_dns_mode off; sleep 1; settings put global private_dns_mode opportunistic"
+        )
+    }
+
+    private fun quickToggleCrosshair() {
+        val current = PrimeStore.loadCrosshairConfig(this)
+        val next = current.copy(enabled = !current.enabled)
+        PrimeStore.saveCrosshairConfig(this, next)
+        refreshCrosshairOverlay()
+        updateToggleStates()
+        Toast.makeText(this, if (next.enabled) "Crosshair aktif" else "Crosshair mati", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun updateOverlayCrosshair(transform: (CrosshairConfig) -> CrosshairConfig) {
+        val next = transform(PrimeStore.loadCrosshairConfig(this))
+        PrimeStore.saveCrosshairConfig(this, next)
+        refreshCrosshairOverlay()
+        updateToggleStates()
+    }
+
+    private fun applyLiveDpi(targetWidthDp: Int?) {
+        val sh = shell ?: return
+        if (!sh.isPrivileged()) {
+            Toast.makeText(this, "Ubah DPI butuh Shizuku aktif.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cmd = if (targetWidthDp == null) {
+            dpiChangedInOverlay = false
+            "wm density reset && echo 'DPI dikembalikan ke default.'"
+        } else {
+            dpiChangedInOverlay = true
+            "phys=\$(wm size 2>/dev/null | sed -n 's/.*Physical size: *\\([0-9]*x[0-9]*\\).*/\\1/p' | head -n 1); " +
+                "pw=\$(echo \"\$phys\" | cut -dx -f1); ph=\$(echo \"\$phys\" | cut -dx -f2); " +
+                "short_px=\$pw; if [ \"\$ph\" -lt \"\$pw\" ] 2>/dev/null; then short_px=\$ph; fi; " +
+                "ndpi=\$(( (short_px * 160) / $targetWidthDp )); if [ \"\$ndpi\" -lt 160 ]; then ndpi=160; fi; " +
+                "wm density \"\$ndpi\" && echo \"DPI disetel ke ${targetWidthDp}dp.\""
+        }
+        runOverlayToolCommand(if (targetWidthDp == null) "Reset DPI" else "DPI ${targetWidthDp}dp", cmd)
+    }
 
     private fun exitGame() {
         if (exiting) return
-        val sh = shell ?: return
         exiting = true
+        val sh = shell ?: run {
+            stopSelf(); return
+        }
         scope.launch {
             val resolvedPkg = gamePkg?.takeIf { it.isNotBlank() }
                 ?: detectedGamePkg?.takeIf { it.isNotBlank() }
-                ?: withContext(Dispatchers.IO) {
-                    runCatching { GameSpaceManager(applicationContext).detectForegroundPackage() }.getOrNull()
-                }?.takeIf { !isSystemOrLauncher(it) }
-
-            if (resolvedPkg.isNullOrBlank()) {
+                ?: withContext(Dispatchers.IO) { runCatching { GameSpaceManager(applicationContext).detectForegroundPackage() }.getOrNull() }
+            val selfPkg = packageName
+            if (resolvedPkg.isNullOrBlank() || resolvedPkg == selfPkg) {
                 exiting = false
-                appendOutput("Paket game belum terdeteksi; kembali ke Game Space.\n")
                 openGameSpace()
                 return@launch
             }
-
-            if (!Regex("[A-Za-z0-9._]+").matches(resolvedPkg)) {
-                exiting = false
-                appendOutput("Nama paket game tidak valid.\n")
-                return@launch
-            }
-
-            appendOutput("Menutup $resolvedPkg…\n")
             val privileged = sh.isPrivileged()
             openGameSpace()
             try {
                 if (privileged) {
-                    val component = ComponentName(this@OverlayService, GameSpaceMainActivity::class.java)
-                        .flattenToString()
+                    val component = ComponentName(this@OverlayService, GameSpaceMainActivity::class.java).flattenToString()
                     val cmd = "am start -n $component -f 0x34000000 >/dev/null 2>&1; am force-stop $resolvedPkg"
                     withTimeoutOrNull(4_000L) { sh.runCommand(cmd).collect { } }
                 } else {
@@ -1576,7 +2145,6 @@ class OverlayService : Service() {
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Exception) {
-                // Tetap lanjut mengakhiri sesi.
             }
             stopSelf()
         }
@@ -1586,63 +2154,15 @@ class OverlayService : Service() {
         val i = Intent(this, GameSpaceMainActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         )
-        runCatching { startActivity(i) }.onFailure {
-            appendOutput("Gagal membuka Game Space: ${it.message}\n")
-        }
+        runCatching { startActivity(i) }
     }
 
-    // ---------- Siklus hidup ----------
-
-    override fun onDestroy() {
-        if (sessionTs > 0L) {
-            val dur = ((System.currentTimeMillis() - sessionStartMs) / 1000).toInt()
-            val avg = if (fpsSamples.isEmpty()) 0 else fpsSamples.average().roundToInt()
-            runCatching { PrimeStore.finishSession(this, sessionTs, dur, avg, maxTempC.roundToInt()) }
-        }
-        runJob?.cancel()
-        statsJob?.cancel()
-        fpsJob?.cancel()
-        fpsMonitor?.stop()
-        fpsMonitor = null
-        val sh = shell
-        shell = null
-        if (sh != null && sessionTs > 0L && sh.isPrivileged()) {
-            val baseRestore = GameSpaceManager.buildTuningScript(GamePerformanceProfile.BALANCED, false, gamePkg, false)
-            var restore = if (dpiChangedInOverlay) baseRestore + "\nwm density reset >/dev/null 2>&1 || true\n" else baseRestore
-            if (focusAntiNotifActive) {
-                restore += "\nsettings put global heads_up_notifications_enabled 1 >/dev/null 2>&1 || true\n"
-            }
-            if (coolDownActive) {
-                restore += "\nsettings delete system min_refresh_rate >/dev/null 2>&1 || true; settings delete system peak_refresh_rate >/dev/null 2>&1 || true; settings put global window_animation_scale 1.0 >/dev/null 2>&1 || true; settings put global transition_animation_scale 1.0 >/dev/null 2>&1 || true; settings put global animator_duration_scale 1.0 >/dev/null 2>&1 || true\n"
-            }
-            CoroutineScope(Dispatchers.IO).launch {
-                runCatching { withTimeoutOrNull(6_000L) { sh.runScript(restore).collect { } } }
-                sh.dispose()
-            }
-        } else {
-            sh?.dispose()
-        }
-        scope.cancel()
-        crosshairView?.let { runCatching { wm.removeView(it) } }
-        crosshairView = null
-        root?.let { runCatching { wm.removeView(it) } }
-        root = null
-        isRunning = false
-        gameModeOff(this)
-        super.onDestroy()
-    }
+    // ---------- Crosshair & Lifecycle ----------
 
     private fun refreshCrosshairOverlay() {
         crosshairView?.let { runCatching { wm.removeView(it) } }
         crosshairView = null
         buildCrosshair()
-    }
-
-    private fun updateOverlayCrosshair(transform: (CrosshairConfig) -> CrosshairConfig) {
-        val next = transform(PrimeStore.loadCrosshairConfig(this))
-        PrimeStore.saveCrosshairConfig(this, next)
-        refreshCrosshairOverlay()
-        updateToggleChipStates()
     }
 
     private fun buildCrosshair() {
@@ -1714,15 +2234,12 @@ class OverlayService : Service() {
 
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
-                if (ch.outlineEnabled) {
-                    drawCrosshairPass(canvas, outlinePaint, outlineFill, dp(1).toFloat())
-                }
+                if (ch.outlineEnabled) drawCrosshairPass(canvas, outlinePaint, outlineFill, dp(1).toFloat())
                 drawCrosshairPass(canvas, paint, fillPaint, 0f)
             }
         }
         val lp = WindowManager.LayoutParams(
-            sizePx,
-            sizePx,
+            sizePx, sizePx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -1739,118 +2256,116 @@ class OverlayService : Service() {
         }
     }
 
-    private fun quickToggleCrosshair() {
-        val current = PrimeStore.loadCrosshairConfig(this)
-        val next = current.copy(enabled = !current.enabled)
-        PrimeStore.saveCrosshairConfig(this, next)
-        refreshCrosshairOverlay()
-        if (next.enabled) {
-            appendOutput("Crosshair aktif.\n")
-        } else {
-            appendOutput("Crosshair mati.\n")
+    override fun onDestroy() {
+        if (sessionTs > 0L) {
+            val dur = ((System.currentTimeMillis() - sessionStartMs) / 1000).toInt()
+            val avg = if (fpsSamples.isEmpty()) 0 else fpsSamples.average().roundToInt()
+            runCatching { PrimeStore.finishSession(this, sessionTs, dur, avg, maxTempC.roundToInt()) }
         }
-        updateToggleChipStates()
-    }
-
-    private fun applyLiveDpi(targetWidthDp: Int?) {
-        val sh = shell ?: return
-        if (!sh.isPrivileged()) {
-            appendOutput("Ubah DPI butuh Shizuku aktif.\n")
-            return
-        }
-        if (runJob?.isActive == true) {
-            appendOutput("Masih ada proses berjalan. Tekan Stop dulu.\n")
-            return
-        }
-        val cmd = if (targetWidthDp == null) {
-            dpiChangedInOverlay = false
-            "wm density reset && echo 'DPI dikembalikan ke default.'"
-        } else {
-            dpiChangedInOverlay = true
-            "phys=\$(wm size 2>/dev/null | sed -n 's/.*Physical size: *\\([0-9]*x[0-9]*\\).*/\\1/p' | head -n 1); " +
-                "pw=\$(echo \"\$phys\" | cut -dx -f1); ph=\$(echo \"\$phys\" | cut -dx -f2); " +
-                "short_px=\$pw; if [ \"\$ph\" -lt \"\$pw\" ] 2>/dev/null; then short_px=\$ph; fi; " +
-                "ndpi=\$(( (short_px * 160) / $targetWidthDp )); if [ \"\$ndpi\" -lt 160 ]; then ndpi=160; fi; " +
-                "wm density \"\$ndpi\" && echo \"DPI disetel ke ${targetWidthDp}dp (density \$ndpi).\""
-        }
-        runJob = scope.launch {
-            try {
-                collectToOutput(sh.runCommand(cmd))
-            } catch (c: CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                appendOutput("Error: ${e.message}\n")
+        runJob?.cancel()
+        statsJob?.cancel()
+        fpsJob?.cancel()
+        fpsMonitor?.stop()
+        fpsMonitor = null
+        val sh = shell
+        shell = null
+        if (sh != null && sessionTs > 0L && sh.isPrivileged()) {
+            val baseRestore = GameSpaceManager.buildTuningScript(GamePerformanceProfile.BALANCED, false, gamePkg, false)
+            var restore = if (dpiChangedInOverlay) baseRestore + "\nwm density reset >/dev/null 2>&1 || true\n" else baseRestore
+            if (focusAntiNotifActive) restore += "\nsettings put global heads_up_notifications_enabled 1 >/dev/null 2>&1 || true\n"
+            if (singleGameFocusActive) {
+                restore += "\nsettings put global heads_up_notifications_enabled 1 >/dev/null 2>&1 || true; settings delete global activity_manager_constants >/dev/null 2>&1 || true\n"
             }
+            if (renderScaleChanged && !gamePkg.isNullOrBlank()) {
+                restore += "\ncmd game set --mode 1 --downscale disable $gamePkg >/dev/null 2>&1 || true\n"
+            }
+            if (fixLagVvipActive && sh.hasRoot) {
+                restore += "\nfor g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo schedutil > \$g 2>/dev/null; done; echo msm-adreno-tz > /sys/class/kgsl/kgsl-3d0/devfreq/governor 2>/dev/null || true; echo 60 > /proc/sys/vm/swappiness 2>/dev/null || true\n"
+            }
+            if (fixLagVvipActive) {
+                restore += "\ncmd power set-fixed-performance-mode-enabled false >/dev/null 2>&1 || true; settings delete global activity_manager_constants >/dev/null 2>&1 || true; settings put global window_animation_scale 1.0 >/dev/null 2>&1 || true; settings put global transition_animation_scale 1.0 >/dev/null 2>&1 || true; settings put global animator_duration_scale 1.0 >/dev/null 2>&1 || true; settings put system pointer_speed 0 >/dev/null 2>&1 || true; settings put secure long_press_timeout 400 >/dev/null 2>&1 || true\n"
+            }
+            if (coolDownActive) {
+                restore += "\nsettings delete system min_refresh_rate >/dev/null 2>&1 || true; settings delete system peak_refresh_rate >/dev/null 2>&1 || true; settings put global window_animation_scale 1.0 >/dev/null 2>&1 || true; settings put global transition_animation_scale 1.0 >/dev/null 2>&1 || true; settings put global animator_duration_scale 1.0 >/dev/null 2>&1 || true\n"
+            }
+            CoroutineScope(Dispatchers.IO).launch {
+                try { withTimeoutOrNull(6_000L) { sh.runScript(restore).collect { } } } catch (_: Exception) {}
+                sh.dispose()
+            }
+        } else {
+            sh?.dispose()
         }
+        scope.cancel()
+        crosshairView?.let { runCatching { wm.removeView(it) } }
+        crosshairView = null
+        launchIntroRoot?.let { runCatching { wm.removeView(it) } }
+        launchIntroRoot = null
+        miniRoot?.let { runCatching { wm.removeView(it) } }
+        miniRoot = null
+        hudRoot?.let { runCatching { wm.removeView(it) } }
+        hudRoot = null
+        isRunning = false
+        super.onDestroy()
     }
 
     private fun measurePingMs(): Int? = runCatching {
         val start = android.os.SystemClock.elapsedRealtime()
-        Socket().use { s ->
-            s.connect(InetSocketAddress("1.1.1.1", 53), 1200)
-        }
+        Socket().use { s -> s.connect(InetSocketAddress("1.1.1.1", 53), 1200) }
         (android.os.SystemClock.elapsedRealtime() - start).toInt().coerceAtLeast(1)
     }.getOrNull()
 
-    private fun applyAutoProfileIfEnabled(pkg: String?) {
-        if (pkg.isNullOrBlank()) return
-        val ap = PrimeStore.loadGameAutoProfile(this, pkg)
-        if (!ap.enabled) return
-        if (ap.autoCrosshair) {
-            val cur = PrimeStore.loadCrosshairConfig(this)
-            PrimeStore.saveCrosshairConfig(
-                this,
-                cur.copy(enabled = true, style = ap.crosshairStyle, colorHex = ap.crosshairColor)
-            )
+    /** Grafik sparkline live untuk kartu Performa. */
+    private class SparklineGraphView(context: Context) : View(context) {
+        private val points = ArrayList<Int>()
+        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = EMERALD
+            strokeWidth = 3f
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
         }
-        val cmds = mutableListOf<String>()
-        if (ap.touchBoost) {
-            cmds += "settings put system pointer_speed 7; settings put secure long_press_timeout 150"
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
         }
-        if (ap.focusAntiNotif) {
-            focusAntiNotifActive = true
-            cmds += "settings put global heads_up_notifications_enabled 0"
-        }
-        if (ap.coolDownMode) {
-            coolDownActive = true
-            cmds += "settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 60.0; settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.0; am kill-all"
-        } else if (ap.targetHz != "default") {
-            cmds += "settings put system min_refresh_rate ${ap.targetHz}.0; settings put system peak_refresh_rate ${ap.targetHz}.0"
-        }
-        updateToggleChipStates()
-        if (cmds.isNotEmpty()) {
-            runOverlayToolCommand("Auto-Profile aktif", cmds.joinToString("; "))
-        }
-    }
 
-    private fun quickToggleCoolDown() {
-        coolDownActive = !coolDownActive
-        updateToggleChipStates()
-        if (coolDownActive) {
-            runOverlayToolCommand(
-                "Mode Adem ON (60Hz + Trim BG)",
-                "cmd power set-fixed-performance-mode-enabled false; settings put system min_refresh_rate 60.0; settings put system peak_refresh_rate 60.0; settings put global window_animation_scale 0.0; settings put global transition_animation_scale 0.0; settings put global animator_duration_scale 0.0; am kill-all"
-            )
-        } else {
-            runOverlayToolCommand(
-                "Mode Adem OFF (Normal)",
-                "settings delete system min_refresh_rate; settings delete system peak_refresh_rate; settings put global window_animation_scale 1.0; settings put global transition_animation_scale 1.0; settings put global animator_duration_scale 1.0"
-            )
+        fun updateData(data: List<Int>) {
+            points.clear()
+            points.addAll(data)
+            invalidate()
         }
-    }
 
-    private fun quickToggleFocusAntiNotif() {
-        focusAntiNotifActive = !focusAntiNotifActive
-        updateToggleChipStates()
-        val valInt = if (focusAntiNotifActive) 0 else 1
-        val label = if (focusAntiNotifActive) "Fokus Anti-Notif ON" else "Fokus Anti-Notif OFF"
-        runOverlayToolCommand(label, "settings put global heads_up_notifications_enabled $valInt")
-    }
-
-    private fun quickResetDns() {
-        runOverlayToolCommand(
-            "Reset & Reconnect DNS",
-            "settings put global private_dns_mode off; sleep 1; settings put global private_dns_mode opportunistic"
-        )
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val src = if (points.size >= 2) points else listOf(45, 52, 48, 58, 60, 56, 60)
+            val maxV = (src.maxOrNull() ?: 60).coerceAtLeast(60).toFloat()
+            val path = Path()
+            val fill = Path()
+            val step = w / (src.size - 1).coerceAtLeast(1)
+            src.forEachIndexed { i, v ->
+                val x = i * step
+                val y = h - ((v.coerceIn(0, maxV.toInt()) / maxV) * (h - 6f)) - 3f
+                if (i == 0) {
+                    path.moveTo(x, y)
+                    fill.moveTo(x, h)
+                    fill.lineTo(x, y)
+                } else {
+                    path.lineTo(x, y)
+                    fill.lineTo(x, y)
+                }
+            }
+            fill.lineTo((src.size - 1) * step, h)
+            fill.close()
+            fillPaint.shader = LinearGradient(
+                0f, 0f, 0f, h,
+                Color.argb(95, 30, 230, 163),
+                Color.argb(5, 30, 230, 163),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(fill, fillPaint)
+            canvas.drawPath(path, linePaint)
+        }
     }
 }

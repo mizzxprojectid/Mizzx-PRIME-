@@ -123,6 +123,8 @@ import com.example.ui.navigation.ProductsRoute
 import com.example.ui.navigation.ScriptsRoute
 import com.example.ui.navigation.SettingsRoute
 import com.example.ui.navigation.TerminalRoute
+import com.example.gamespace.RootAccessManager
+import com.example.ui.navigation.StandardSuiteRoute
 import com.example.ui.navigation.TopLevelDestination
 import com.example.ui.navigation.WirelessRoute
 import com.example.ui.screens.ConnectScreen
@@ -142,6 +144,8 @@ import com.example.ui.screens.LicensePackagesScreen
 import com.example.ui.screens.ProductsScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.ProBoostEngineCard
+import com.example.ui.screens.StandardSuiteScreen
 import com.example.ui.screens.TerminalScreen
 import com.example.ui.screens.WirelessDebugScreen
 import com.example.ui.theme.PrimeBrandMark
@@ -314,8 +318,14 @@ fun ShellBridgeApp(
         currentDestination?.hasRoute(destination.route::class) == true
     }
 
-    val bridgeLevel = (if (shizukuStatus.isReady) 1 else 0) +
-        (if (connectionState is AdbConnectionState.Connected) 1 else 0)
+    LaunchedEffect(Unit) { RootAccessManager.init(context) }
+    val rootActivated by RootAccessManager.isActivated.collectAsStateWithLifecycle()
+    val bridgeLevel = if (rootActivated) {
+        3
+    } else {
+        (if (shizukuStatus.isReady) 1 else 0) +
+            (if (connectionState is AdbConnectionState.Connected) 1 else 0)
+    }
 
     ShellBridgeTheme(darkTheme = preferences.darkTheme) {
         BoxWithConstraints(
@@ -373,7 +383,7 @@ fun ShellBridgeApp(
                                         }
                                     }
                                     Text(
-                                        text = "GAME PRIME • SHELL ADB",
+                                        text = "APEX SHELL • ADB",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 9.5.sp,
                                             letterSpacing = 1.2.sp
@@ -386,6 +396,7 @@ fun ShellBridgeApp(
                         },
                         actions = {
                             val badgeColor = when (bridgeLevel) {
+                                3 -> Color(0xFFF4B860)
                                 2 -> MaterialTheme.colorScheme.primary
                                 1 -> MaterialTheme.colorScheme.secondary
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -571,6 +582,7 @@ fun ShellBridgeApp(
                             onNavigateToScripts = { navigateTo(ScriptsRoute) },
                             onNavigateToFeature = { navigateTo(FeatureRoute) },
                             onNavigateToWireless = { navController.navigate(WirelessRoute) { launchSingleTop = true } },
+                            onOpenStandardSuite = { navController.navigate(StandardSuiteRoute) { launchSingleTop = true } },
                             onStartAdbConnection = viewModel::startAutoAdbConnection,
                             onDisconnectAdb = viewModel::disconnectAdb,
                             onSendPairingNotification = { viewModel.sendPairingNotification(context) }
@@ -607,24 +619,11 @@ fun ShellBridgeApp(
                     }
 
                     composable<ScriptsRoute> {
-                        if (!activeTier.allows(LicenseTier.STANDARD)) {
-                            TierLockedScreen(
-                                featureName = "Modul & Skrip",
-                                requiredTier = LicenseTier.STANDARD,
-                                currentTier = activeTier,
-                                onUpgradeClick = {
-                                    navController.navigate(LicensePackagesRoute(highlightTier = LicenseTier.STANDARD.name)) {
-                                        launchSingleTop = true
-                                    }
-                                },
-                                onManageKeyClick = { navigateTo(SettingsRoute) }
-                            )
-                        } else {
                         val activeWebUiSession by viewModel.activeWebUiSession.collectAsStateWithLifecycle()
                         ScriptsScreen(
                             scripts = scripts,
                             pendingShellLoad = pendingShellLoad,
-                            isConnected = (connectionState is AdbConnectionState.Connected) || shizukuStatus.isReady,
+                            isConnected = (connectionState is AdbConnectionState.Connected) || shizukuStatus.isReady || rootActivated,
                             isExecuting = isExecuting,
                             onRunScript = { script, arg ->
                                 viewModel.runScript(script, actionArg = arg)
@@ -655,6 +654,25 @@ fun ShellBridgeApp(
                             onExecuteWebUiCommand = { cmd, modDir -> viewModel.executeWebUiCommandBlocking(cmd, modDir) },
                             onNavigateToProducts = { navController.navigate(ProductsRoute) { launchSingleTop = true } }
                         )
+                    }
+
+                    composable<StandardSuiteRoute> {
+                        if (!activeTier.allows(LicenseTier.STANDARD)) {
+                            TierLockedScreen(
+                                featureName = "Standard Suite (Eksklusif Key Standard)",
+                                requiredTier = LicenseTier.STANDARD,
+                                currentTier = activeTier,
+                                onUpgradeClick = {
+                                    navController.navigate(LicensePackagesRoute(highlightTier = LicenseTier.STANDARD.name)) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onManageKeyClick = { navigateTo(SettingsRoute) }
+                            )
+                        } else {
+                            StandardSuiteScreen(
+                                onBack = { navController.popBackStack() }
+                            )
                         }
                     }
 
@@ -839,8 +857,9 @@ fun ShellBridgeApp(
                         val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
                         val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
 
-                        val isBridgeReady = connectionState is AdbConnectionState.Connected || shizukuStatus.isReady
+                        val isBridgeReady = rootActivated || connectionState is AdbConnectionState.Connected || shizukuStatus.isReady
                         val privilegeLabel = when {
+                            rootActivated -> "Root Superuser (LV 3)"
                             connectionState is AdbConnectionState.Connected -> "Wireless ADB"
                             shizukuStatus.isReady -> "Shizuku Privileged"
                             else -> "Belum Siap"
@@ -863,6 +882,11 @@ fun ShellBridgeApp(
                                         isBridgeReady = isBridgeReady,
                                         privilegeLabel = privilegeLabel,
                                         telemetry = gameTelemetry
+                                    )
+                                    ProBoostEngineCard(
+                                        targetPackages = optimizerTargetPackages,
+                                        installedApps = installedApps,
+                                        onToggleTargetPackage = viewModel::toggleOptimizerTargetPackage
                                     )
                                     PresetSelectionCard(
                                         selectedPreset = optimizerPreset,
