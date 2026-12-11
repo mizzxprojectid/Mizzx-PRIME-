@@ -182,7 +182,7 @@ fun SettingsScreen(
                                 drawLogo(c = center, r = size.minDimension * 0.44f)
                             }
                             Text(
-                                text = "By Mizzx Project",
+                                text = "By mizzxproject.id",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

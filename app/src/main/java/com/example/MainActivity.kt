@@ -383,7 +383,7 @@ fun ShellBridgeApp(
                                         }
                                     }
                                     Text(
-                                        text = "APEX SHELL • ADB",
+                                        text = "GAME PRIME • SHELL ADB",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 9.5.sp,
                                             letterSpacing = 1.2.sp
