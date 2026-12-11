@@ -20,7 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -328,12 +328,13 @@ fun ShellBridgeApp(
     }
 
     ShellBridgeTheme(darkTheme = preferences.darkTheme) {
-        BoxWithConstraints(
+        val configuration = LocalConfiguration.current
+        val isWideScreen = configuration.screenWidthDp >= 840
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .apexBackdrop(preferences.darkTheme)
         ) {
-        val isWideScreen = maxWidth >= 840.dp
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),

@@ -10,7 +10,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -260,13 +260,14 @@ fun TextureTweakScreen(
         )
     }
 
-    BoxWithConstraints(
+    val configuration = LocalConfiguration.current
+    val isWideLandscape = configuration.screenWidthDp >= 560
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(cs.background)
     ) {
-        val isWideLandscape = maxWidth >= 560.dp
-
         Column(modifier = Modifier.fillMaxSize()) {
             if (isWideLandscape) {
                 Row(
