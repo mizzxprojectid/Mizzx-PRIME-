@@ -97,7 +97,6 @@ import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.PrimeCard
 import com.example.ui.theme.PrimeSectionTitle
-import com.google.android.gms.ads.MobileAds
 import kotlinx.coroutines.delay
 
 @Composable
@@ -266,14 +265,21 @@ fun ConnectScreen(
                         val context = LocalContext.current
                         val activity = context as? Activity
                         val energy = remember(context) { EnergyManager(context.applicationContext) }
-                        val ads = remember(activity) { activity?.let { AdsManager(it) } }
+                        val ads = remember(context) { AdsManager.get(context) }
                         var adStatusMsg by remember { mutableStateOf<String?>(null) }
 
                         LaunchedEffect(Unit) {
                             SoundFx.init(context.applicationContext)
-                            runCatching { MobileAds.initialize(context.applicationContext) {} }
-                            ads?.load()
+                            activity?.let { ads.load(it) }
                             energy.sync()
+                        }
+
+                        // Hitung mundur jeda isi ulang (sama seperti di layar Game Space).
+                        LaunchedEffect(energy.cooldownSec > 0) {
+                            while (energy.cooldownSec > 0) {
+                                delay(1_000L)
+                                energy.sync()
+                            }
                         }
 
                         val lifecycleOwner = LocalLifecycleOwner.current
@@ -368,16 +374,21 @@ fun ConnectScreen(
 
                                 if (energy.e < MAXE) {
                                     TextButton(
+                                        enabled = energy.cooldownSec == 0,
                                         onClick = {
                                             adStatusMsg = null
-                                            val manager = ads
-                                            if (manager == null) {
-                                                adStatusMsg = "Iklan hanya tersedia di Activity."
-                                            } else {
-                                                manager.show(
+                                            energy.sync()
+                                            val act = activity
+                                            when {
+                                                energy.cooldownSec > 0 ->
+                                                    adStatusMsg = "Tunggu ${energy.cooldownSec} detik lagi untuk isi ulang."
+                                                act == null ->
+                                                    adStatusMsg = "Iklan hanya tersedia di Activity."
+                                                else -> ads.show(
+                                                    activity = act,
                                                     onReward = {
-                                                        energy.add()
-                                                        adStatusMsg = null
+                                                        adStatusMsg = if (energy.add()) null
+                                                        else "Tunggu ${energy.cooldownSec} detik lagi untuk isi ulang."
                                                     },
                                                     onNone = {
                                                         adStatusMsg = "Iklan belum siap, coba lagi sebentar."
@@ -390,13 +401,13 @@ fun ConnectScreen(
                                         Icon(
                                             imageVector = Icons.Filled.Bolt,
                                             contentDescription = null,
-                                            tint = NeonCyan,
+                                            tint = if (energy.cooldownSec > 0) MaterialTheme.colorScheme.onSurfaceVariant else NeonCyan,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Spacer(Modifier.width(4.dp))
                                         Text(
-                                            text = "Isi +1 Iklan",
-                                            color = NeonCyan,
+                                            text = if (energy.cooldownSec > 0) "Tunggu ${energy.cooldownSec}d" else "Isi +1 Iklan",
+                                            color = if (energy.cooldownSec > 0) MaterialTheme.colorScheme.onSurfaceVariant else NeonCyan,
                                             fontWeight = FontWeight.Bold,
                                             style = MaterialTheme.typography.labelSmall
                                         )

@@ -129,11 +129,6 @@ import com.example.ui.theme.ShellBridgeTheme
 import com.example.ui.theme.TextPrimaryDark
 import com.example.ui.theme.TextSecondaryDark
 import com.example.ui.theme.apexBackdrop
-import com.google.android.gms.ads.AdRequest
-import com.google.android.gms.ads.LoadAdError
-import com.google.android.gms.ads.MobileAds
-import com.google.android.gms.ads.rewarded.RewardedAd
-import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -141,94 +136,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 
-const val MAXE = 10
-const val REFILL_COOLDOWN_MS = 60_000L
-
 // true  = setelah saklar MODE PRIME + intro, langsung masuk dashboard (tanpa layar Home/Launch kedua).
 // false = tampilkan lagi layar Home + energi/iklan + animasi Launch seperti semula.
 const val SKIP_HOME_SCREEN = true
-
-class EnergyManager(ctx: Context) {
-    private val p = ctx.getSharedPreferences("gs1", 0)
-    var e by mutableIntStateOf(p.getInt("e", MAXE).coerceIn(0, MAXE)); private set
-    var cooldownSec by mutableIntStateOf(calcCooldownSec()); private set
-
-    private fun calcCooldownSec(): Int {
-        val last = p.getLong("last_refill_ms", 0L)
-        if (last <= 0L) return 0
-        val remMs = (last + REFILL_COOLDOWN_MS) - System.currentTimeMillis()
-        return if (remMs <= 0L) 0 else ((remMs + 999L) / 1000L).toInt().coerceIn(0, 60)
-    }
-
-    fun sync() {
-        e = p.getInt("e", MAXE).coerceIn(0, MAXE)
-        cooldownSec = calcCooldownSec()
-    }
-
-    fun spend(): Boolean {
-        sync()
-        if (e < 1) return false
-        e--
-        save()
-        return true
-    }
-
-    fun add(amount: Int = 1) {
-        sync()
-        e = minOf(MAXE, e + amount)
-        p.edit()
-            .putInt("e", e)
-            .putLong("last_refill_ms", System.currentTimeMillis())
-            .apply()
-        cooldownSec = calcCooldownSec()
-    }
-
-    private fun save() = p.edit().putInt("e", e).apply()
-}
-
-class AdsManager(private val a: Activity) {
-    private var ad: RewardedAd? = null
-    private var isLoading = false
-    var lastError: String? = null
-        private set
-
-    fun load() {
-        if (ad != null || isLoading) return
-        isLoading = true
-        runCatching {
-            MobileAds.initialize(a.applicationContext) {
-                RewardedAd.load(
-                    a,
-                    com.example.BuildConfig.ADMOB_REWARDED_ID,
-                    AdRequest.Builder().build(),
-                    object : RewardedAdLoadCallback() {
-                        override fun onAdLoaded(r: RewardedAd) {
-                            ad = r
-                            isLoading = false
-                            lastError = null
-                        }
-                        override fun onAdFailedToLoad(e: LoadAdError) {
-                            ad = null
-                            isLoading = false
-                            lastError = "AdMob(${e.code}): ${e.message}"
-                        }
-                    }
-                )
-            }
-        }.onFailure {
-            ad = null
-            isLoading = false
-            lastError = it.message
-        }
-    }
-
-    fun show(onReward: () -> Unit, onNone: () -> Unit) {
-        val r = ad ?: run { load(); onNone(); return }
-        ad = null
-        r.show(a) { onReward() }
-        load()
-    }
-}
 
 val PROFILES = mapOf(
     "Hemat" to "Batasi 60 FPS dan turunkan suhu. Baterai lebih awet.",
@@ -286,8 +196,7 @@ class GameSpaceMainActivity : ComponentActivity() {
             finish()
             return
         }
-        runCatching { MobileAds.initialize(this) {} }
-        ads = AdsManager(this).also { it.load() }
+        ads = AdsManager.get(this).also { it.load(this) }
         val energy = EnergyManager(this)
         setContent {
             ShellBridgeTheme(darkTheme = true) {
@@ -499,9 +408,13 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                         return@HomeScreen
                     }
                     activity.ads.show(
+                        activity = activity,
                         onReward = {
-                            energy.add()
-                            Toast.makeText(activity, "+1 energi ditambahkan", Toast.LENGTH_SHORT).show()
+                            if (energy.add()) {
+                                Toast.makeText(activity, "+1 energi ditambahkan", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(activity, "Tunggu ${energy.cooldownSec} detik lagi untuk isi ulang.", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         onNone = {
                             Toast.makeText(activity, "Iklan belum siap, coba lagi sebentar", Toast.LENGTH_SHORT).show()

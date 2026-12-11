@@ -1,0 +1,656 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+--- a/app/build.gradle.kts	2026-12-11 07:44:09.835727538 +0000
++++ b/app/build.gradle.kts	2026-12-11 07:44:09.837543318 +0000
+@@ -10,13 +10,35 @@
+ }
+ 
+ // ID AdMob. Build debug SELALU memakai ID tes Google (aman, tidak menyalahi kebijakan AdMob).
+-// Build release memakai ID asli dari gradle.properties atau environment variable:
++// Build release membaca ID asli dari ~/.gradle/gradle.properties (BUKAN gradle.properties di repo)
++// atau dari environment variable (CI sudah mengisinya dari GitHub Secrets):
+ //   ADMOB_APP_ID       = ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
+ //   ADMOB_REWARDED_ID  = ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ
++// Tanpa kedua nilai itu, build release GAGAL, kecuali dijalankan dengan -PALLOW_TEST_ADS=true
++// (memakai ID tes, hanya untuk uji coba, jangan dirilis).
+ val testAdmobAppId = "ca-app-pub-3940256099942544~3347511713"
+ val testAdmobRewardedId = "ca-app-pub-3940256099942544/5224354917"
+-val admobAppId = "ca-app-pub-5347279977313644~8398774191"
+-val admobRewardedId = "ca-app-pub-5347279977313644/6825451038"
++
++fun adConfig(name: String): String? =
++  (providers.gradleProperty(name).orNull ?: providers.environmentVariable(name).orNull)
++    ?.trim()?.takeIf { it.isNotEmpty() }
++
++val admobAppId: String? = adConfig("ADMOB_APP_ID")
++val admobRewardedId: String? = adConfig("ADMOB_REWARDED_ID")
++val allowTestAdsInRelease = providers.gradleProperty("ALLOW_TEST_ADS").orNull == "true"
++
++gradle.taskGraph.whenReady {
++  val buildsRelease = allTasks.any {
++    it.name == "assembleRelease" || it.name == "bundleRelease" || it.name == "packageRelease"
++  }
++  if (buildsRelease && (admobAppId == null || admobRewardedId == null) && !allowTestAdsInRelease) {
++    throw GradleException(
++      "ADMOB_APP_ID dan ADMOB_REWARDED_ID wajib diisi untuk build release " +
++        "(gradle.properties milik user atau environment variable). " +
++        "Untuk uji coba saja: tambahkan -PALLOW_TEST_ADS=true."
++    )
++  }
++}
+ 
+ android {
+   namespace = "com.example"
+@@ -67,8 +89,8 @@
+ 
+   buildTypes {
+     release {
+-      manifestPlaceholders["admobAppId"] = admobAppId
+-      buildConfigField("String", "ADMOB_REWARDED_ID", "\"$admobRewardedId\"")
++      manifestPlaceholders["admobAppId"] = admobAppId ?: testAdmobAppId
++      buildConfigField("String", "ADMOB_REWARDED_ID", "\"${admobRewardedId ?: testAdmobRewardedId}\"")
+       isCrunchPngs = false
+       isMinifyEnabled = true
+       isShrinkResources = true
+@@ -134,6 +156,8 @@
+   // implementation(libs.accompanist.permissions)
+   implementation(libs.androidx.activity.compose)
+   implementation("com.google.android.gms:play-services-ads:23.6.0")
++  // Consent (UMP). Sudah ikut transitif dari play-services-ads; dideklarasikan eksplisit karena dipakai langsung.
++  implementation("com.google.android.ump:user-messaging-platform:3.1.0")
+   // implementation(libs.androidx.camera.camera2)
+   // implementation(libs.androidx.camera.core)
+   // implementation(libs.androidx.camera.lifecycle)
+diff --git a/app/src/main/java/com/example/gamespace/AdsManager.kt b/app/src/main/java/com/example/gamespace/AdsManager.kt
+--- a/app/src/main/java/com/example/gamespace/AdsManager.kt	1970-01-01 00:00:00.000000000 +0000
++++ b/app/src/main/java/com/example/gamespace/AdsManager.kt	2026-12-11 07:44:09.837689117 +0000
+@@ -0,0 +1,163 @@
++package com.example.gamespace
++
++import android.app.Activity
++import android.content.Context
++import android.os.SystemClock
++import android.util.Log
++import com.google.android.gms.ads.AdError
++import com.google.android.gms.ads.AdRequest
++import com.google.android.gms.ads.FullScreenContentCallback
++import com.google.android.gms.ads.LoadAdError
++import com.google.android.gms.ads.MobileAds
++import com.google.android.gms.ads.RequestConfiguration
++import com.google.android.gms.ads.rewarded.RewardedAd
++import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
++import com.google.android.ump.ConsentRequestParameters
++import com.google.android.ump.UserMessagingPlatform
++
++/**
++ * Satu-satunya pengelola iklan rewarded di aplikasi (singleton, dipakai ConnectScreen dan
++ * GameSpaceMainActivity).
++ *
++ *  - Tidak menyimpan referensi Activity (tidak ada memory leak). Activity hanya dipakai untuk
++ *    form consent dan untuk menampilkan iklan, dan dioper per pemanggilan.
++ *  - Consent (UMP) diminta dulu sebelum SDK iklan dijalankan.
++ *  - Konten iklan dibatasi rating T (Teen) karena banyak pemain game masih remaja.
++ *  - Iklan berikutnya dimuat setelah iklan ditutup, bukan saat masih tampil.
++ *  - Iklan yang sudah terlalu lama dimuat dibuang, karena rewarded ad kedaluwarsa.
++ *  - Hanya satu permintaan iklan pada satu waktu. Dipanggil dari main thread.
++ */
++class AdsManager private constructor(private val appCtx: Context) {
++
++    private var ad: RewardedAd? = null
++    private var adLoadedAtRt = 0L
++    private var isLoading = false
++    private var configured = false
++
++    /** Pesan error terakhir, hanya untuk debugging. Tidak ditampilkan ke pengguna. */
++    var lastError: String? = null
++        private set
++
++    val isReady: Boolean get() = freshAd() != null
++
++    fun load(activity: Activity) {
++        if (isLoading || freshAd() != null) return
++        isLoading = true
++        gatherConsent(activity) { startSdkAndRequest() }
++    }
++
++    fun show(activity: Activity, onReward: () -> Unit, onNone: () -> Unit) {
++        val r = freshAd()
++        if (r == null) {
++            ad = null
++            load(activity)
++            onNone()
++            return
++        }
++        ad = null
++        var finished = false
++        r.fullScreenContentCallback = object : FullScreenContentCallback() {
++            override fun onAdDismissedFullScreenContent() {
++                load(activity)
++            }
++
++            override fun onAdFailedToShowFullScreenContent(error: AdError) {
++                lastError = "Show(${error.code}): ${error.message}"
++                Log.w(TAG, lastError.orEmpty())
++                load(activity)
++                if (!finished) {
++                    finished = true
++                    onNone()
++                }
++            }
++        }
++        r.show(activity) {
++            if (!finished) {
++                finished = true
++                onReward()
++            }
++        }
++    }
++
++    // ------------------------------------------------------------------ internal
++
++    private fun freshAd(): RewardedAd? {
++        val a = ad ?: return null
++        if (SystemClock.elapsedRealtime() - adLoadedAtRt > AD_TTL_MS) {
++            ad = null
++            return null
++        }
++        return a
++    }
++
++    private fun gatherConsent(activity: Activity, onReady: () -> Unit) {
++        val info = UserMessagingPlatform.getConsentInformation(appCtx)
++        info.requestConsentInfoUpdate(
++            activity,
++            ConsentRequestParameters.Builder().build(),
++            {
++                UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { formError ->
++                    if (formError != null) {
++                        lastError = "Consent(${formError.errorCode}): ${formError.message}"
++                        Log.w(TAG, lastError.orEmpty())
++                    }
++                    if (info.canRequestAds()) onReady() else isLoading = false
++                }
++            },
++            { error ->
++                lastError = "ConsentInfo(${error.errorCode}): ${error.message}"
++                Log.w(TAG, lastError.orEmpty())
++                // Pakai status consent tersimpan dari sesi sebelumnya bila ada.
++                if (info.canRequestAds()) onReady() else isLoading = false
++            }
++        )
++    }
++
++    private fun startSdkAndRequest() {
++        if (!configured) {
++            configured = true
++            MobileAds.setRequestConfiguration(
++                RequestConfiguration.Builder()
++                    .setMaxAdContentRating(RequestConfiguration.MAX_AD_CONTENT_RATING_T)
++                    .build()
++            )
++        }
++        MobileAds.initialize(appCtx) { requestAd() }
++    }
++
++    private fun requestAd() {
++        RewardedAd.load(
++            appCtx,
++            com.example.BuildConfig.ADMOB_REWARDED_ID,
++            AdRequest.Builder().build(),
++            object : RewardedAdLoadCallback() {
++                override fun onAdLoaded(r: RewardedAd) {
++                    ad = r
++                    adLoadedAtRt = SystemClock.elapsedRealtime()
++                    isLoading = false
++                    lastError = null
++                }
++
++                override fun onAdFailedToLoad(e: LoadAdError) {
++                    ad = null
++                    isLoading = false
++                    lastError = "Load(${e.code}): ${e.message}"
++                    Log.w(TAG, lastError.orEmpty())
++                }
++            }
++        )
++    }
++
++    companion object {
++        private const val TAG = "AdsManager"
++        private const val AD_TTL_MS = 55 * 60 * 1000L // iklan kedaluwarsa sekitar 1 jam
++
++        @Volatile
++        private var instance: AdsManager? = null
++
++        fun get(context: Context): AdsManager =
++            instance ?: synchronized(this) {
++                instance ?: AdsManager(context.applicationContext).also { instance = it }
++            }
++    }
++}
+diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/main/java/com/example/gamespace/EnergyManager.kt
+--- a/app/src/main/java/com/example/gamespace/EnergyManager.kt	1970-01-01 00:00:00.000000000 +0000
++++ b/app/src/main/java/com/example/gamespace/EnergyManager.kt	2026-12-11 07:44:09.837699973 +0000
+@@ -0,0 +1,155 @@
++package com.example.gamespace
++
++import android.content.Context
++import android.os.SystemClock
++import android.security.keystore.KeyGenParameterSpec
++import android.security.keystore.KeyProperties
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.setValue
++import java.security.KeyStore
++import javax.crypto.KeyGenerator
++import javax.crypto.Mac
++import javax.crypto.SecretKey
++
++const val MAXE = 10
++const val REFILL_COOLDOWN_MS = 60_000L
++
++/**
++ * Energi untuk pengguna tier Free.
++ *
++ * Perubahan dari versi lama:
++ *  - Jeda isi ulang memakai SystemClock.elapsedRealtime(), jadi mengubah jam HP tidak berpengaruh.
++ *  - Data disimpan di file "energy_v2" (dikecualikan dari backup) dan ditandatangani HMAC-SHA256
++ *    dengan kunci Android Keystore. Mengedit XML langsung membuat tanda tangan tidak cocok,
++ *    energi di-reset ke 0.
++ *  - Clear Data tidak lagi mengisi penuh: kalau kunci Keystore masih ada tapi data hilang,
++ *    energi mulai dari 0 (best effort, lihat catatan di README patch).
++ *  - add() menolak isi ulang selama jeda masih berjalan, di layar mana pun.
++ *
++ * API publik (e, cooldownSec, sync, spend, add) tetap sama.
++ */
++class EnergyManager(ctx: Context) {
++    private val app = ctx.applicationContext
++    private val p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++
++    var e by mutableIntStateOf(MAXE); private set
++    var cooldownSec by mutableIntStateOf(0); private set
++
++    init {
++        sync()
++    }
++
++    fun sync() {
++        val s = load()
++        e = s.energy
++        cooldownSec = cooldownFor(s.lastRefillRt)
++    }
++
++    fun spend(): Boolean {
++        val s = load()
++        if (s.energy < 1) {
++            sync()
++            return false
++        }
++        write(s.copy(energy = s.energy - 1))
++        sync()
++        return true
++    }
++
++    /** @return true jika energi ditambahkan, false jika masih dalam jeda isi ulang. */
++    fun add(amount: Int = 1): Boolean {
++        val s = load()
++        if (cooldownFor(s.lastRefillRt) > 0) {
++            sync()
++            return false
++        }
++        write(State(minOf(MAXE, s.energy + amount), SystemClock.elapsedRealtime()))
++        sync()
++        return true
++    }
++
++    // ---------------------------------------------------------------- internal
++
++    private data class State(val energy: Int, val lastRefillRt: Long)
++
++    private fun cooldownFor(lastRt: Long): Int {
++        if (lastRt <= 0L) return 0
++        val now = SystemClock.elapsedRealtime()
++        if (lastRt > now) return 0 // HP sudah reboot sejak isi ulang terakhir
++        val remMs = (lastRt + REFILL_COOLDOWN_MS) - now
++        return if (remMs <= 0L) 0 else ((remMs + 999L) / 1000L).toInt().coerceIn(0, 60)
++    }
++
++    private fun load(): State {
++        if (!p.contains(K_E)) return initialState()
++        val energy = p.getInt(K_E, 0).coerceIn(0, MAXE)
++        val last = p.getLong(K_LAST, 0L)
++        val expected = EnergySigner.sign(payload(energy, last))
++        // expected == null berarti Keystore tidak tersedia di perangkat ini: lewati verifikasi.
++        if (expected != null && p.getString(K_SIG, null) != expected) {
++            return State(0, 0L).also { write(it) }
++        }
++        return State(energy, last)
++    }
++
++    private fun initialState(): State {
++        val keyExisted = EnergySigner.hasKey()
++        val legacy = app.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
++        val start = when {
++            // Migrasi dari versi lama (energi tersimpan di "gs1").
++            legacy.contains(LEGACY_E) -> legacy.getInt(LEGACY_E, MAXE).coerceIn(0, MAXE)
++            // Kunci ada tapi data hilang = data aplikasi pernah dihapus.
++            keyExisted -> 0
++            // Instalasi baru.
++            else -> MAXE
++        }
++        legacy.edit().remove(LEGACY_E).remove(LEGACY_LAST).apply()
++        return State(start, 0L).also { write(it) }
++    }
++
++    private fun write(s: State) {
++        p.edit()
++            .putInt(K_E, s.energy)
++            .putLong(K_LAST, s.lastRefillRt)
++            .putString(K_SIG, EnergySigner.sign(payload(s.energy, s.lastRefillRt)))
++            .apply()
++    }
++
++    private fun payload(energy: Int, last: Long) = "v2|$energy|$last"
++
++    private companion object {
++        const val PREFS = "energy_v2" // nama ini juga ada di backup_rules.xml & data_extraction_rules.xml
++        const val K_E = "e"
++        const val K_LAST = "last_refill_rt"
++        const val K_SIG = "sig"
++        const val LEGACY_PREFS = "gs1"
++        const val LEGACY_E = "e"
++        const val LEGACY_LAST = "last_refill_ms"
++    }
++}
++
++private object EnergySigner {
++    private const val PROVIDER = "AndroidKeyStore"
++    private const val ALIAS = "prime_energy_hmac"
++
++    private fun keyStore(): KeyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
++
++    fun hasKey(): Boolean = runCatching { keyStore().containsAlias(ALIAS) }.getOrDefault(false)
++
++    private fun key(): SecretKey? = runCatching {
++        val ks = keyStore()
++        (ks.getKey(ALIAS, null) as? SecretKey) ?: run {
++            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, PROVIDER)
++            gen.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN).build())
++            gen.generateKey()
++        }
++    }.getOrNull()
++
++    /** Tanda tangan hex, atau null bila Keystore tidak bisa dipakai. */
++    fun sign(data: String): String? = runCatching {
++        val k = key() ?: return null
++        val mac = Mac.getInstance("HmacSHA256").apply { init(k) }
++        mac.doFinal(data.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
++    }.getOrNull()
++}
+diff --git a/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt b/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt
+--- a/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt	2026-12-11 07:44:09.835868453 +0000
++++ b/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt	2026-12-11 07:44:09.837662511 +0000
+@@ -129,11 +129,6 @@
+ import com.example.ui.theme.TextPrimaryDark
+ import com.example.ui.theme.TextSecondaryDark
+ import com.example.ui.theme.apexBackdrop
+-import com.google.android.gms.ads.AdRequest
+-import com.google.android.gms.ads.LoadAdError
+-import com.google.android.gms.ads.MobileAds
+-import com.google.android.gms.ads.rewarded.RewardedAd
+-import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.launch
+@@ -141,95 +136,10 @@
+ import kotlinx.coroutines.withTimeoutOrNull
+ import kotlinx.serialization.Serializable
+ 
+-const val MAXE = 10
+-const val REFILL_COOLDOWN_MS = 60_000L
+-
+ // true  = setelah saklar MODE PRIME + intro, langsung masuk dashboard (tanpa layar Home/Launch kedua).
+ // false = tampilkan lagi layar Home + energi/iklan + animasi Launch seperti semula.
+ const val SKIP_HOME_SCREEN = true
+ 
+-class EnergyManager(ctx: Context) {
+-    private val p = ctx.getSharedPreferences("gs1", 0)
+-    var e by mutableIntStateOf(p.getInt("e", MAXE).coerceIn(0, MAXE)); private set
+-    var cooldownSec by mutableIntStateOf(calcCooldownSec()); private set
+-
+-    private fun calcCooldownSec(): Int {
+-        val last = p.getLong("last_refill_ms", 0L)
+-        if (last <= 0L) return 0
+-        val remMs = (last + REFILL_COOLDOWN_MS) - System.currentTimeMillis()
+-        return if (remMs <= 0L) 0 else ((remMs + 999L) / 1000L).toInt().coerceIn(0, 60)
+-    }
+-
+-    fun sync() {
+-        e = p.getInt("e", MAXE).coerceIn(0, MAXE)
+-        cooldownSec = calcCooldownSec()
+-    }
+-
+-    fun spend(): Boolean {
+-        sync()
+-        if (e < 1) return false
+-        e--
+-        save()
+-        return true
+-    }
+-
+-    fun add(amount: Int = 1) {
+-        sync()
+-        e = minOf(MAXE, e + amount)
+-        p.edit()
+-            .putInt("e", e)
+-            .putLong("last_refill_ms", System.currentTimeMillis())
+-            .apply()
+-        cooldownSec = calcCooldownSec()
+-    }
+-
+-    private fun save() = p.edit().putInt("e", e).apply()
+-}
+-
+-class AdsManager(private val a: Activity) {
+-    private var ad: RewardedAd? = null
+-    private var isLoading = false
+-    var lastError: String? = null
+-        private set
+-
+-    fun load() {
+-        if (ad != null || isLoading) return
+-        isLoading = true
+-        runCatching {
+-            MobileAds.initialize(a.applicationContext) {
+-                RewardedAd.load(
+-                    a,
+-                    com.example.BuildConfig.ADMOB_REWARDED_ID,
+-                    AdRequest.Builder().build(),
+-                    object : RewardedAdLoadCallback() {
+-                        override fun onAdLoaded(r: RewardedAd) {
+-                            ad = r
+-                            isLoading = false
+-                            lastError = null
+-                        }
+-                        override fun onAdFailedToLoad(e: LoadAdError) {
+-                            ad = null
+-                            isLoading = false
+-                            lastError = "AdMob(${e.code}): ${e.message}"
+-                        }
+-                    }
+-                )
+-            }
+-        }.onFailure {
+-            ad = null
+-            isLoading = false
+-            lastError = it.message
+-        }
+-    }
+-
+-    fun show(onReward: () -> Unit, onNone: () -> Unit) {
+-        val r = ad ?: run { load(); onNone(); return }
+-        ad = null
+-        r.show(a) { onReward() }
+-        load()
+-    }
+-}
+-
+ val PROFILES = mapOf(
+     "Hemat" to "Batasi 60 FPS dan turunkan suhu. Baterai lebih awet.",
+     "Seimbang" to "Performa stabil untuk sebagian besar game.",
+@@ -286,8 +196,7 @@
+             finish()
+             return
+         }
+-        runCatching { MobileAds.initialize(this) {} }
+-        ads = AdsManager(this).also { it.load() }
++        ads = AdsManager.get(this).also { it.load(this) }
+         val energy = EnergyManager(this)
+         setContent {
+             ShellBridgeTheme(darkTheme = true) {
+@@ -499,9 +408,13 @@
+                         return@HomeScreen
+                     }
+                     activity.ads.show(
++                        activity = activity,
+                         onReward = {
+-                            energy.add()
+-                            Toast.makeText(activity, "+1 energi ditambahkan", Toast.LENGTH_SHORT).show()
++                            if (energy.add()) {
++                                Toast.makeText(activity, "+1 energi ditambahkan", Toast.LENGTH_SHORT).show()
++                            } else {
++                                Toast.makeText(activity, "Tunggu ${energy.cooldownSec} detik lagi untuk isi ulang.", Toast.LENGTH_SHORT).show()
++                            }
+                         },
+                         onNone = {
+                             Toast.makeText(activity, "Iklan belum siap, coba lagi sebentar", Toast.LENGTH_SHORT).show()
+diff --git a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt b/app/src/main/java/com/example/ui/screens/ConnectScreen.kt
+--- a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt	2026-12-11 07:44:09.835929130 +0000
++++ b/app/src/main/java/com/example/ui/screens/ConnectScreen.kt	2026-12-11 07:44:09.837741403 +0000
+@@ -97,7 +97,6 @@
+ import com.example.ui.theme.NeonCyan
+ import com.example.ui.theme.PrimeCard
+ import com.example.ui.theme.PrimeSectionTitle
+-import com.google.android.gms.ads.MobileAds
+ import kotlinx.coroutines.delay
+ 
+ @Composable
+@@ -266,16 +265,23 @@
+                         val context = LocalContext.current
+                         val activity = context as? Activity
+                         val energy = remember(context) { EnergyManager(context.applicationContext) }
+-                        val ads = remember(activity) { activity?.let { AdsManager(it) } }
++                        val ads = remember(context) { AdsManager.get(context) }
+                         var adStatusMsg by remember { mutableStateOf<String?>(null) }
+ 
+                         LaunchedEffect(Unit) {
+                             SoundFx.init(context.applicationContext)
+-                            runCatching { MobileAds.initialize(context.applicationContext) {} }
+-                            ads?.load()
++                            activity?.let { ads.load(it) }
+                             energy.sync()
+                         }
+ 
++                        // Hitung mundur jeda isi ulang (sama seperti di layar Game Space).
++                        LaunchedEffect(energy.cooldownSec > 0) {
++                            while (energy.cooldownSec > 0) {
++                                delay(1_000L)
++                                energy.sync()
++                            }
++                        }
++
+                         val lifecycleOwner = LocalLifecycleOwner.current
+                         DisposableEffect(lifecycleOwner, energy) {
+                             val observer = LifecycleEventObserver { _, event ->
+@@ -368,16 +374,21 @@
+ 
+                                 if (energy.e < MAXE) {
+                                     TextButton(
++                                        enabled = energy.cooldownSec == 0,
+                                         onClick = {
+                                             adStatusMsg = null
+-                                            val manager = ads
+-                                            if (manager == null) {
+-                                                adStatusMsg = "Iklan hanya tersedia di Activity."
+-                                            } else {
+-                                                manager.show(
++                                            energy.sync()
++                                            val act = activity
++                                            when {
++                                                energy.cooldownSec > 0 ->
++                                                    adStatusMsg = "Tunggu ${energy.cooldownSec} detik lagi untuk isi ulang."
++                                                act == null ->
++                                                    adStatusMsg = "Iklan hanya tersedia di Activity."
++                                                else -> ads.show(
++                                                    activity = act,
+                                                     onReward = {
+-                                                        energy.add()
+-                                                        adStatusMsg = null
++                                                        adStatusMsg = if (energy.add()) null
++                                                        else "Tunggu ${energy.cooldownSec} detik lagi untuk isi ulang."
+                                                     },
+                                                     onNone = {
+                                                         adStatusMsg = "Iklan belum siap, coba lagi sebentar."
+@@ -390,13 +401,13 @@
+                                         Icon(
+                                             imageVector = Icons.Filled.Bolt,
+                                             contentDescription = null,
+-                                            tint = NeonCyan,
++                                            tint = if (energy.cooldownSec > 0) MaterialTheme.colorScheme.onSurfaceVariant else NeonCyan,
+                                             modifier = Modifier.size(14.dp)
+                                         )
+                                         Spacer(Modifier.width(4.dp))
+                                         Text(
+-                                            text = "Isi +1 Iklan",
+-                                            color = NeonCyan,
++                                            text = if (energy.cooldownSec > 0) "Tunggu ${energy.cooldownSec}d" else "Isi +1 Iklan",
++                                            color = if (energy.cooldownSec > 0) MaterialTheme.colorScheme.onSurfaceVariant else NeonCyan,
+                                             fontWeight = FontWeight.Bold,
+                                             style = MaterialTheme.typography.labelSmall
+                                         )
+diff --git a/app/src/main/res/xml/backup_rules.xml b/app/src/main/res/xml/backup_rules.xml
+--- a/app/src/main/res/xml/backup_rules.xml	2026-12-11 07:44:09.835981135 +0000
++++ b/app/src/main/res/xml/backup_rules.xml	2026-12-11 07:44:09.837797643 +0000
+@@ -1,13 +1,5 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
+-   Sample backup rules file; uncomment and customize as necessary.
+-   See https://developer.android.com/guide/topics/data/autobackup
+-   for details.
+-   Note: This file is ignored for devices older than API 31
+-   See https://developer.android.com/about/versions/12/backup-restore
+--->
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Berlaku untuk Android 11 ke bawah. Energi dikecualikan supaya tidak bisa dipulihkan dari backup. -->
+ <full-backup-content>
+-    <!--
+-   <include domain="sharedpref" path="."/>
+-   <exclude domain="sharedpref" path="device.xml"/>
+--->
++    <exclude domain="sharedpref" path="energy_v2.xml" />
+ </full-backup-content>
+diff --git a/app/src/main/res/xml/data_extraction_rules.xml b/app/src/main/res/xml/data_extraction_rules.xml
+--- a/app/src/main/res/xml/data_extraction_rules.xml	2026-12-11 07:44:09.835992506 +0000
++++ b/app/src/main/res/xml/data_extraction_rules.xml	2026-12-11 07:44:09.837808147 +0000
+@@ -1,19 +1,10 @@
+-<?xml version="1.0" encoding="utf-8"?><!--
+-   Sample data extraction rules file; uncomment and customize as necessary.
+-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
+-   for details.
+--->
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Berlaku untuk Android 12 ke atas. Energi dikecualikan dari backup cloud dan pindah perangkat. -->
+ <data-extraction-rules>
+     <cloud-backup>
+-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
+-        <include .../>
+-        <exclude .../>
+-        -->
++        <exclude domain="sharedpref" path="energy_v2.xml" />
+     </cloud-backup>
+-    <!--
+     <device-transfer>
+-        <include .../>
+-        <exclude .../>
++        <exclude domain="sharedpref" path="energy_v2.xml" />
+     </device-transfer>
+-    -->
+ </data-extraction-rules>

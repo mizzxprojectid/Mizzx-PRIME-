@@ -10,13 +10,35 @@ plugins {
 }
 
 // ID AdMob. Build debug SELALU memakai ID tes Google (aman, tidak menyalahi kebijakan AdMob).
-// Build release memakai ID asli dari gradle.properties atau environment variable:
+// Build release membaca ID asli dari ~/.gradle/gradle.properties (BUKAN gradle.properties di repo)
+// atau dari environment variable (CI sudah mengisinya dari GitHub Secrets):
 //   ADMOB_APP_ID       = ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
 //   ADMOB_REWARDED_ID  = ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ
+// Tanpa kedua nilai itu, build release GAGAL, kecuali dijalankan dengan -PALLOW_TEST_ADS=true
+// (memakai ID tes, hanya untuk uji coba, jangan dirilis).
 val testAdmobAppId = "ca-app-pub-3940256099942544~3347511713"
 val testAdmobRewardedId = "ca-app-pub-3940256099942544/5224354917"
-val admobAppId = "ca-app-pub-5347279977313644~8398774191"
-val admobRewardedId = "ca-app-pub-5347279977313644/6825451038"
+
+fun adConfig(name: String): String? =
+  (providers.gradleProperty(name).orNull ?: providers.environmentVariable(name).orNull)
+    ?.trim()?.takeIf { it.isNotEmpty() }
+
+val admobAppId: String? = adConfig("ADMOB_APP_ID")
+val admobRewardedId: String? = adConfig("ADMOB_REWARDED_ID")
+val allowTestAdsInRelease = providers.gradleProperty("ALLOW_TEST_ADS").orNull == "true"
+
+gradle.taskGraph.whenReady {
+  val buildsRelease = allTasks.any {
+    it.name == "assembleRelease" || it.name == "bundleRelease" || it.name == "packageRelease"
+  }
+  if (buildsRelease && (admobAppId == null || admobRewardedId == null) && !allowTestAdsInRelease) {
+    throw GradleException(
+      "ADMOB_APP_ID dan ADMOB_REWARDED_ID wajib diisi untuk build release " +
+        "(gradle.properties milik user atau environment variable). " +
+        "Untuk uji coba saja: tambahkan -PALLOW_TEST_ADS=true."
+    )
+  }
+}
 
 android {
   namespace = "com.example"
@@ -67,8 +89,8 @@ android {
 
   buildTypes {
     release {
-      manifestPlaceholders["admobAppId"] = admobAppId
-      buildConfigField("String", "ADMOB_REWARDED_ID", "\"$admobRewardedId\"")
+      manifestPlaceholders["admobAppId"] = admobAppId ?: testAdmobAppId
+      buildConfigField("String", "ADMOB_REWARDED_ID", "\"${admobRewardedId ?: testAdmobRewardedId}\"")
       isCrunchPngs = false
       isMinifyEnabled = true
       isShrinkResources = true
@@ -134,6 +156,8 @@ dependencies {
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
   implementation("com.google.android.gms:play-services-ads:23.6.0")
+  // Consent (UMP). Sudah ikut transitif dari play-services-ads; dideklarasikan eksplisit karena dipakai langsung.
+  implementation("com.google.android.ump:user-messaging-platform:3.1.0")
   // implementation(libs.androidx.camera.camera2)
   // implementation(libs.androidx.camera.core)
   // implementation(libs.androidx.camera.lifecycle)
