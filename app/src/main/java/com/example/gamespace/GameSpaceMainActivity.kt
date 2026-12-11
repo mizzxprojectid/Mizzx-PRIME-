@@ -248,9 +248,10 @@ val TOGGLES = listOf(
 data class GameItem(val pkg: String, val name: String, val icon: ImageBitmap?)
 
 /** Memuat daftar aplikasi GAME saja (kategori game / flag game / paket game dikenal). Panggil dari thread background. */
-fun loadInstalledGames(ctx: Context): List<GameItem> =
-    GameSpaceManager(ctx).loadLauncherApps(emptySet())
-        .filter { it.isDetectedGame }
+fun loadInstalledGames(ctx: Context): List<GameItem> {
+    val customPkgs = PrimeStore.customGames(ctx)
+    return GameSpaceManager(ctx).loadLauncherApps(emptySet())
+        .filter { it.isDetectedGame || it.packageName in customPkgs }
         .map { app ->
             GameItem(
                 pkg = app.packageName,
@@ -258,6 +259,7 @@ fun loadInstalledGames(ctx: Context): List<GameItem> =
                 icon = runCatching { app.icon?.toBitmap(96, 96)?.asImageBitmap() }.getOrNull()
             )
         }
+}
 
 @Serializable
 data class SessionRecord(
@@ -342,6 +344,7 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
     }
 
     var pins by remember { mutableStateOf(PrimeStore.pins(activity)) }
+    var customGames by remember { mutableStateOf(PrimeStore.customGames(activity)) }
     var overlayConfig by remember { mutableStateOf(PrimeStore.loadOverlayConfig(activity)) }
     var sensiGame by remember { mutableStateOf<GameItem?>(null) }
     var sensiVersion by remember { mutableIntStateOf(0) }
@@ -533,6 +536,11 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                     PrimeStore.saveOverlayConfig(activity, it)
                 },
                 onTogglePin = { pkg -> pins = PrimeStore.setPinned(activity, pkg, pkg !in pins) },
+                customGames = customGames,
+                onToggleCustomGame = { pkg ->
+                    customGames = PrimeStore.setCustomGame(activity, pkg, pkg !in customGames)
+                    reloadKey++
+                },
                 onQuickPlay = playGame,
                 onSelectGame = { selectedGame = it },
                 onRefresh = { reloadKey++ },
@@ -874,6 +882,8 @@ fun GameSpaceDashboard(
     overlayConfig: OverlayConfig,
     onOverlayConfigChange: (OverlayConfig) -> Unit,
     onTogglePin: (String) -> Unit,
+    customGames: Set<String>,
+    onToggleCustomGame: (String) -> Unit,
     onQuickPlay: (GameItem) -> Unit,
     onSelectGame: (GameItem) -> Unit,
     onRefresh: () -> Unit,
@@ -1137,8 +1147,10 @@ fun GameSpaceDashboard(
                             gameProfiles = gameProfiles,
                             globalProfile = globalProfile,
                             pins = pins,
+                            customGames = customGames,
                             lastPlayed = lastPlayed,
                             onTogglePin = onTogglePin,
+                            onToggleCustomGame = onToggleCustomGame,
                             onQuickPlay = onQuickPlay,
                             onSelectGame = onSelectGame
                         )

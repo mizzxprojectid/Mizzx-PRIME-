@@ -115,6 +115,16 @@ object PrimeStore {
         return next
     }
 
+    // ---------- Game tambahan manual ----------
+    fun customGames(ctx: Context): Set<String> =
+        prefs(ctx).getStringSet("custom_games", emptySet())?.toSet() ?: emptySet()
+
+    fun setCustomGame(ctx: Context, pkg: String, added: Boolean): Set<String> {
+        val next = customGames(ctx).toMutableSet().apply { if (added) add(pkg) else remove(pkg) }
+        prefs(ctx).edit().putStringSet("custom_games", next).apply()
+        return next
+    }
+
     // ---------- Skrip per game ----------
     fun gameScript(ctx: Context, pkg: String): GameScript? {
         val p = prefs(ctx)

@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +41,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.CleaningServices
@@ -86,6 +91,7 @@ import com.example.ui.screens.TextureFeatureMenuCard
 import com.example.ui.screens.TextureTweakScreen
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -114,6 +120,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -176,11 +184,22 @@ fun GameTabContent(
     gameProfiles: Map<String, String>,
     globalProfile: String,
     pins: Set<String>,
+    customGames: Set<String> = emptySet(),
     lastPlayed: GameItem?,
     onTogglePin: (String) -> Unit,
+    onToggleCustomGame: (String) -> Unit = {},
     onQuickPlay: (GameItem) -> Unit,
     onSelectGame: (GameItem) -> Unit
 ) {
+    var showAddGameDialog by remember { mutableStateOf(false) }
+
+    if (showAddGameDialog) {
+        AddManualGameDialog(
+            customGames = customGames,
+            onToggleCustomGame = onToggleCustomGame,
+            onDismiss = { showAddGameDialog = false }
+        )
+    }
     val tempC = telemetry?.batteryTempC ?: 0f
     val tempAccent = when {
         tempC >= 42f -> ErrorDark
@@ -306,13 +325,43 @@ fun GameTabContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PrimeSectionTitle(title = "Pustaka Game", accent = ApexEmerald)
-                if (!games.isNullOrEmpty()) {
-                    Text(
-                        text = "${games.size} terdeteksi • ${pins.count { p -> games.any { it.pkg == p } }} pin",
-                        fontFamily = MonoFontFamily,
-                        color = TextSecondaryDark,
-                        fontSize = 11.sp
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!games.isNullOrEmpty()) {
+                        Text(
+                            text = "${games.size} game • ${pins.count { p -> games.any { it.pkg == p } }} pin",
+                            fontFamily = MonoFontFamily,
+                            color = TextSecondaryDark,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ApexEmerald.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, ApexEmerald.copy(alpha = 0.45f)),
+                        modifier = Modifier.clickable { showAddGameDialog = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Tambah Game Manual",
+                                tint = ApexEmerald,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Tambah Game",
+                                color = ApexEmerald,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -374,11 +423,25 @@ fun GameTabContent(
                             fontSize = 15.sp
                         )
                         Text(
-                            text = "Hanya aplikasi game yang ditampilkan di sini. Pasang game lalu ketuk tombol segarkan di kanan atas.",
+                            text = "Hanya aplikasi game yang ditampilkan di sini. Pasang game atau tambahkan aplikasi secara manual.",
                             color = TextSecondaryDark,
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center
                         )
+                        Spacer(Modifier.height(4.dp))
+                        Button(
+                            onClick = { showAddGameDialog = true },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ApexEmerald,
+                                contentColor = ApexEmeraldOn
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Tambah Game Manual", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -1913,4 +1976,263 @@ private fun TierLockedFeatureCard(
             }
         }
     }
+}
+
+
+@Composable
+private fun AddManualGameDialog(
+    customGames: Set<String>,
+    onToggleCustomGame: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ctx = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var apps by remember { mutableStateOf<List<InstalledGameApp>?>(null) }
+
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) {
+            runCatching { GameSpaceManager(ctx).loadLauncherApps(emptySet()) }.getOrDefault(emptyList())
+        }
+    }
+
+    val filtered = remember(apps, query, customGames) {
+        val list = apps.orEmpty()
+        val q = query.trim().lowercase()
+        val matching = if (q.isEmpty()) list else list.filter {
+            it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+        matching.sortedWith(
+            compareByDescending<InstalledGameApp> { it.packageName in customGames }
+                .thenBy { it.isDetectedGame }
+                .thenBy { it.appName.lowercase() }
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = PrimeSurfaceLow,
+        titleContentColor = TextPrimaryDark,
+        textContentColor = TextPrimaryDark,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Tambah Game Manual",
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                        color = TextPrimaryDark
+                    )
+                    Text(
+                        text = "Pilih aplikasi dari perangkat untuk dimasukkan ke Pustaka Game.",
+                        fontSize = 11.sp,
+                        color = TextSecondaryDark
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text("Cari nama aplikasi atau package...", fontSize = 12.sp) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = ApexEmerald,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Hapus",
+                                tint = TextSecondaryDark,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { query = "" }
+                            )
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ApexEmerald,
+                        unfocusedBorderColor = PrimeOutline,
+                        focusedTextColor = TextPrimaryDark,
+                        unfocusedTextColor = TextPrimaryDark,
+                        cursorColor = ApexEmerald
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                when {
+                    apps == null -> Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            color = ApexEmerald,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text("Memuat daftar aplikasi...", color = TextSecondaryDark, fontSize = 12.sp)
+                    }
+                    filtered.isEmpty() -> Text(
+                        text = "Tidak ada aplikasi yang cocok.",
+                        color = TextSecondaryDark,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(vertical = 20.dp)
+                    )
+                    else -> LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filtered, key = { it.packageName }) { app ->
+                            val isAdded = app.packageName in customGames
+                            val isAuto = app.isDetectedGame
+                            val bmp = remember(app.packageName) {
+                                runCatching { app.icon?.toBitmap(72, 72)?.asImageBitmap() }.getOrNull()
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isAdded) ApexEmerald.copy(alpha = 0.12f) else PrimeSurfaceMid,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isAdded) ApexEmerald.copy(alpha = 0.5f) else PrimeOutlineSoft
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = !isAuto) { onToggleCustomGame(app.packageName) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp,
+                                            contentDescription = app.appName,
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                        )
+                                    } else {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = PrimeSurfaceHigh,
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.SportsEsports,
+                                                    contentDescription = null,
+                                                    tint = ApexEmerald,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = app.appName,
+                                            color = TextPrimaryDark,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = app.packageName,
+                                            color = TextSecondaryDark,
+                                            fontFamily = MonoFontFamily,
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    when {
+                                        isAuto -> Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = NeonCyan.copy(alpha = 0.14f),
+                                            border = BorderStroke(1.dp, NeonCyan.copy(alpha = 0.35f))
+                                        ) {
+                                            Text(
+                                                text = "Otomatis",
+                                                color = NeonCyan,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                        isAdded -> Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = ApexEmerald.copy(alpha = 0.2f),
+                                            border = BorderStroke(1.dp, ApexEmerald.copy(alpha = 0.5f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Check,
+                                                    contentDescription = null,
+                                                    tint = ApexEmerald,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Text(
+                                                    text = "Hapus",
+                                                    color = ApexEmerald,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                        else -> Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = PrimeSurfaceHigh,
+                                            border = BorderStroke(1.dp, PrimeOutline)
+                                        ) {
+                                            Text(
+                                                text = "+ Tambah",
+                                                color = TextPrimaryDark,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Selesai", color = ApexEmerald, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
