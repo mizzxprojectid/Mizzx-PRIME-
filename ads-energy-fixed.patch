@@ -1,7 +1,8 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
---- a/app/build.gradle.kts	2026-12-11 07:44:09.835727538 +0000
-+++ b/app/build.gradle.kts	2026-12-11 07:44:09.837543318 +0000
-@@ -10,13 +10,35 @@
+index bc34203..64352b6 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -10,13 +10,35 @@ plugins {
  }
  
  // ID AdMob. Build debug SELALU memakai ID tes Google (aman, tidak menyalahi kebijakan AdMob).
@@ -40,7 +41,7 @@ diff --git a/app/build.gradle.kts b/app/build.gradle.kts
  
  android {
    namespace = "com.example"
-@@ -67,8 +89,8 @@
+@@ -67,8 +89,8 @@ android {
  
    buildTypes {
      release {
@@ -51,7 +52,7 @@ diff --git a/app/build.gradle.kts b/app/build.gradle.kts
        isCrunchPngs = false
        isMinifyEnabled = true
        isShrinkResources = true
-@@ -134,6 +156,8 @@
+@@ -134,6 +156,8 @@ dependencies {
    // implementation(libs.accompanist.permissions)
    implementation(libs.androidx.activity.compose)
    implementation("com.google.android.gms:play-services-ads:23.6.0")
@@ -61,8 +62,10 @@ diff --git a/app/build.gradle.kts b/app/build.gradle.kts
    // implementation(libs.androidx.camera.core)
    // implementation(libs.androidx.camera.lifecycle)
 diff --git a/app/src/main/java/com/example/gamespace/AdsManager.kt b/app/src/main/java/com/example/gamespace/AdsManager.kt
---- a/app/src/main/java/com/example/gamespace/AdsManager.kt	1970-01-01 00:00:00.000000000 +0000
-+++ b/app/src/main/java/com/example/gamespace/AdsManager.kt	2026-12-11 07:44:09.837689117 +0000
+new file mode 100644
+index 0000000..ca614af
+--- /dev/null
++++ b/app/src/main/java/com/example/gamespace/AdsManager.kt
 @@ -0,0 +1,163 @@
 +package com.example.gamespace
 +
@@ -228,13 +231,16 @@ diff --git a/app/src/main/java/com/example/gamespace/AdsManager.kt b/app/src/mai
 +    }
 +}
 diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/main/java/com/example/gamespace/EnergyManager.kt
---- a/app/src/main/java/com/example/gamespace/EnergyManager.kt	1970-01-01 00:00:00.000000000 +0000
-+++ b/app/src/main/java/com/example/gamespace/EnergyManager.kt	2026-12-11 07:44:09.837699973 +0000
-@@ -0,0 +1,155 @@
+new file mode 100644
+index 0000000..b305594
+--- /dev/null
++++ b/app/src/main/java/com/example/gamespace/EnergyManager.kt
+@@ -0,0 +1,233 @@
 +package com.example.gamespace
 +
 +import android.content.Context
 +import android.os.SystemClock
++import android.provider.Settings
 +import android.security.keystore.KeyGenParameterSpec
 +import android.security.keystore.KeyProperties
 +import androidx.compose.runtime.getValue
@@ -248,6 +254,12 @@ diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/
 +const val MAXE = 10
 +const val REFILL_COOLDOWN_MS = 60_000L
 +
++/** Isi ulang otomatis: +1 energi setiap interval ini selama energi belum penuh. Ubah sesuai selera. */
++const val AUTO_REFILL_INTERVAL_MS = 15 * 60_000L
++
++/** Format detik jadi "m:ss" untuk tampilan hitung mundur. */
++fun formatRegen(sec: Int): String = "%d:%02d".format(sec / 60, sec % 60)
++
 +/**
 + * Energi untuk pengguna tier Free.
 + *
@@ -259,6 +271,8 @@ diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/
 + *  - Clear Data tidak lagi mengisi penuh: kalau kunci Keystore masih ada tapi data hilang,
 + *    energi mulai dari 0 (best effort, lihat catatan di README patch).
 + *  - add() menolak isi ulang selama jeda masih berjalan, di layar mana pun.
++ *  - Isi ulang otomatis: +1 energi tiap AUTO_REFILL_INTERVAL_MS (dihitung dengan elapsedRealtime).
++ *    Setelah HP reboot, hitungannya dimulai ulang dari awal (anti-curang: jam dinding tidak dipercaya).
 + *
 + * API publik (e, cooldownSec, sync, spend, add) tetap sama.
 + */
@@ -269,6 +283,9 @@ diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/
 +    var e by mutableIntStateOf(MAXE); private set
 +    var cooldownSec by mutableIntStateOf(0); private set
 +
++    /** Detik menuju +1 energi otomatis berikutnya. 0 bila energi penuh. */
++    var regenSec by mutableIntStateOf(0); private set
++
 +    init {
 +        sync()
 +    }
@@ -277,6 +294,7 @@ diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/
 +        val s = load()
 +        e = s.energy
 +        cooldownSec = cooldownFor(s.lastRefillRt)
++        regenSec = regenFor(s)
 +    }
 +
 +    fun spend(): Boolean {
@@ -285,7 +303,9 @@ diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/
 +            sync()
 +            return false
 +        }
-+        write(s.copy(energy = s.energy - 1))
++        // Mulai hitungan isi ulang otomatis kalau sebelumnya energi penuh.
++        val anchor = if (s.regenAnchorRt > 0L) s.regenAnchorRt else SystemClock.elapsedRealtime()
++        write(s.copy(energy = s.energy - 1, regenAnchorRt = anchor, boot = bootCount()))
 +        sync()
 +        return true
 +    }
@@ -297,14 +317,58 @@ diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/
 +            sync()
 +            return false
 +        }
-+        write(State(minOf(MAXE, s.energy + amount), SystemClock.elapsedRealtime()))
++        val newEnergy = minOf(MAXE, s.energy + amount)
++        write(
++            State(
++                energy = newEnergy,
++                lastRefillRt = SystemClock.elapsedRealtime(),
++                regenAnchorRt = if (newEnergy >= MAXE) 0L else s.regenAnchorRt,
++                boot = s.boot
++            )
++        )
 +        sync()
 +        return true
 +    }
 +
 +    // ---------------------------------------------------------------- internal
 +
-+    private data class State(val energy: Int, val lastRefillRt: Long)
++    private data class State(
++        val energy: Int,
++        val lastRefillRt: Long,
++        /** Waktu (elapsedRealtime) mulai hitungan +1 otomatis berikutnya. 0 = tidak berjalan. */
++        val regenAnchorRt: Long = 0L,
++        /** BOOT_COUNT saat anchor dibuat; berubah berarti HP sudah reboot. */
++        val boot: Int = -1
++    )
++
++    private fun bootCount(): Int =
++        runCatching { Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1) }
++            .getOrDefault(-1)
++
++    private fun regenFor(s: State): Int {
++        if (s.energy >= MAXE || s.regenAnchorRt <= 0L) return 0
++        val remMs = AUTO_REFILL_INTERVAL_MS - (SystemClock.elapsedRealtime() - s.regenAnchorRt)
++        return if (remMs <= 0L) 0 else ((remMs + 999L) / 1000L).toInt()
++            .coerceIn(0, (AUTO_REFILL_INTERVAL_MS / 1000L).toInt())
++    }
++
++    /** Terapkan +1 otomatis yang sudah jatuh tempo. */
++    private fun applyRegen(s: State): State {
++        if (s.energy >= MAXE) return s.copy(regenAnchorRt = 0L)
++        val now = SystemClock.elapsedRealtime()
++        val boot = bootCount()
++        // Belum mulai, HP reboot, atau anchor di masa depan: mulai ulang dari sekarang tanpa bonus.
++        if (s.regenAnchorRt <= 0L || s.boot != boot || s.regenAnchorRt > now) {
++            return s.copy(regenAnchorRt = now, boot = boot)
++        }
++        val gained = ((now - s.regenAnchorRt) / AUTO_REFILL_INTERVAL_MS).toInt()
++        if (gained <= 0) return s
++        val newEnergy = minOf(MAXE, s.energy + gained)
++        return s.copy(
++            energy = newEnergy,
++            regenAnchorRt = if (newEnergy >= MAXE) 0L else s.regenAnchorRt + gained * AUTO_REFILL_INTERVAL_MS
++        )
++    }
 +
 +    private fun cooldownFor(lastRt: Long): Int {
 +        if (lastRt <= 0L) return 0
@@ -318,12 +382,20 @@ diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/
 +        if (!p.contains(K_E)) return initialState()
 +        val energy = p.getInt(K_E, 0).coerceIn(0, MAXE)
 +        val last = p.getLong(K_LAST, 0L)
-+        val expected = EnergySigner.sign(payload(energy, last))
++        val hasV3 = p.contains(K_ANCHOR)
++        val anchor = p.getLong(K_ANCHOR, 0L)
++        val boot = p.getInt(K_BOOT, -1)
++        val expected = EnergySigner.sign(
++            if (hasV3) payload(energy, last, anchor, boot) else payloadV2(energy, last)
++        )
 +        // expected == null berarti Keystore tidak tersedia di perangkat ini: lewati verifikasi.
 +        if (expected != null && p.getString(K_SIG, null) != expected) {
-+            return State(0, 0L).also { write(it) }
++            return State(0, 0L, 0L, bootCount()).also { write(applyRegen(it)) }
 +        }
-+        return State(energy, last)
++        val raw = State(energy, last, anchor, boot)
++        val s = applyRegen(raw)
++        if (!hasV3 || s != raw) write(s)
++        return s
 +    }
 +
 +    private fun initialState(): State {
@@ -338,23 +410,30 @@ diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/
 +            else -> MAXE
 +        }
 +        legacy.edit().remove(LEGACY_E).remove(LEGACY_LAST).apply()
-+        return State(start, 0L).also { write(it) }
++        return applyRegen(State(start, 0L, 0L, bootCount())).also { write(it) }
 +    }
 +
 +    private fun write(s: State) {
 +        p.edit()
 +            .putInt(K_E, s.energy)
 +            .putLong(K_LAST, s.lastRefillRt)
-+            .putString(K_SIG, EnergySigner.sign(payload(s.energy, s.lastRefillRt)))
++            .putLong(K_ANCHOR, s.regenAnchorRt)
++            .putInt(K_BOOT, s.boot)
++            .putString(K_SIG, EnergySigner.sign(payload(s.energy, s.lastRefillRt, s.regenAnchorRt, s.boot)))
 +            .apply()
 +    }
 +
-+    private fun payload(energy: Int, last: Long) = "v2|$energy|$last"
++    private fun payload(energy: Int, last: Long, anchor: Long, boot: Int) = "v3|$energy|$last|$anchor|$boot"
++
++    // Format lama (sebelum isi ulang otomatis), hanya untuk memigrasi data yang sudah ada.
++    private fun payloadV2(energy: Int, last: Long) = "v2|$energy|$last"
 +
 +    private companion object {
 +        const val PREFS = "energy_v2" // nama ini juga ada di backup_rules.xml & data_extraction_rules.xml
 +        const val K_E = "e"
 +        const val K_LAST = "last_refill_rt"
++        const val K_ANCHOR = "regen_anchor_rt"
++        const val K_BOOT = "boot"
 +        const val K_SIG = "sig"
 +        const val LEGACY_PREFS = "gs1"
 +        const val LEGACY_E = "e"
@@ -370,14 +449,18 @@ diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/
 +
 +    fun hasKey(): Boolean = runCatching { keyStore().containsAlias(ALIAS) }.getOrDefault(false)
 +
-+    private fun key(): SecretKey? = runCatching {
++    @Volatile
++    private var cachedKey: SecretKey? = null
++
++    // Di-cache karena sync() dipanggil tiap detik oleh hitung mundur di UI.
++    private fun key(): SecretKey? = cachedKey ?: runCatching {
 +        val ks = keyStore()
 +        (ks.getKey(ALIAS, null) as? SecretKey) ?: run {
 +            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, PROVIDER)
 +            gen.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN).build())
 +            gen.generateKey()
 +        }
-+    }.getOrNull()
++    }.getOrNull()?.also { cachedKey = it }
 +
 +    /** Tanda tangan hex, atau null bila Keystore tidak bisa dipakai. */
 +    fun sign(data: String): String? = runCatching {
@@ -387,9 +470,10 @@ diff --git a/app/src/main/java/com/example/gamespace/EnergyManager.kt b/app/src/
 +    }.getOrNull()
 +}
 diff --git a/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt b/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt
---- a/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt	2026-12-11 07:44:09.835868453 +0000
-+++ b/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt	2026-12-11 07:44:09.837662511 +0000
-@@ -129,11 +129,6 @@
+index 674d463..c647a01 100644
+--- a/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt
++++ b/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt
+@@ -129,11 +129,6 @@ import com.example.ui.theme.ShellBridgeTheme
  import com.example.ui.theme.TextPrimaryDark
  import com.example.ui.theme.TextSecondaryDark
  import com.example.ui.theme.apexBackdrop
@@ -401,7 +485,7 @@ diff --git a/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt b/
  import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.delay
  import kotlinx.coroutines.launch
-@@ -141,95 +136,10 @@
+@@ -141,95 +136,10 @@ import kotlinx.coroutines.withContext
  import kotlinx.coroutines.withTimeoutOrNull
  import kotlinx.serialization.Serializable
  
@@ -497,7 +581,7 @@ diff --git a/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt b/
  val PROFILES = mapOf(
      "Hemat" to "Batasi 60 FPS dan turunkan suhu. Baterai lebih awet.",
      "Seimbang" to "Performa stabil untuk sebagian besar game.",
-@@ -286,8 +196,7 @@
+@@ -286,8 +196,7 @@ class GameSpaceMainActivity : ComponentActivity() {
              finish()
              return
          }
@@ -507,7 +591,7 @@ diff --git a/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt b/
          val energy = EnergyManager(this)
          setContent {
              ShellBridgeTheme(darkTheme = true) {
-@@ -499,9 +408,13 @@
+@@ -499,9 +408,13 @@ fun GameSpaceAppContainer(activity: GameSpaceMainActivity, energy: EnergyManager
                          return@HomeScreen
                      }
                      activity.ads.show(
@@ -523,10 +607,39 @@ diff --git a/app/src/main/java/com/example/gamespace/GameSpaceMainActivity.kt b/
                          },
                          onNone = {
                              Toast.makeText(activity, "Iklan belum siap, coba lagi sebentar", Toast.LENGTH_SHORT).show()
+@@ -724,7 +637,7 @@ fun HomeScreen(
+                             text = if (energy.e >= MAXE) {
+                                 "Energi Penuh (${energy.e}/$MAXE)"
+                             } else {
+-                                "Energi ${energy.e}/$MAXE • Tonton iklan untuk isi"
++                                "Energi ${energy.e}/$MAXE • +1 otomatis dalam ${formatRegen(energy.regenSec)}"
+                             },
+                             fontFamily = MonoFontFamily,
+                             color = TextSecondaryDark,
+@@ -732,8 +645,8 @@ fun HomeScreen(
+                         )
+ 
+                         if (energy.e < MAXE) {
+-                            LaunchedEffect(energy.cooldownSec > 0) {
+-                                while (energy.cooldownSec > 0) {
++                            LaunchedEffect(energy.cooldownSec > 0, energy.e < MAXE) {
++                                while (energy.cooldownSec > 0 || energy.e < MAXE) {
+                                     delay(1_000L)
+                                     energy.sync()
+                                 }
 diff --git a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt b/app/src/main/java/com/example/ui/screens/ConnectScreen.kt
---- a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt	2026-12-11 07:44:09.835929130 +0000
-+++ b/app/src/main/java/com/example/ui/screens/ConnectScreen.kt	2026-12-11 07:44:09.837741403 +0000
-@@ -97,7 +97,6 @@
+index f38eb2c..d5ca445 100644
+--- a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt
++++ b/app/src/main/java/com/example/ui/screens/ConnectScreen.kt
+@@ -82,6 +82,7 @@ import com.example.adb.AdbConnectionState
+ import com.example.gamespace.AdsManager
+ import com.example.gamespace.EnergyManager
+ import com.example.gamespace.MAXE
++import com.example.gamespace.formatRegen
+ import com.example.license.LicenseManager
+ import com.example.license.LicenseResult
+ import com.example.license.LicenseTier
+@@ -97,7 +98,6 @@ import com.example.ui.theme.MonoFontFamily
  import com.example.ui.theme.NeonCyan
  import com.example.ui.theme.PrimeCard
  import com.example.ui.theme.PrimeSectionTitle
@@ -534,7 +647,7 @@ diff --git a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt b/app/src
  import kotlinx.coroutines.delay
  
  @Composable
-@@ -266,16 +265,23 @@
+@@ -266,16 +266,23 @@ fun ConnectScreen(
                          val context = LocalContext.current
                          val activity = context as? Activity
                          val energy = remember(context) { EnergyManager(context.applicationContext) }
@@ -550,9 +663,9 @@ diff --git a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt b/app/src
                              energy.sync()
                          }
  
-+                        // Hitung mundur jeda isi ulang (sama seperti di layar Game Space).
-+                        LaunchedEffect(energy.cooldownSec > 0) {
-+                            while (energy.cooldownSec > 0) {
++                        // Hitung mundur jeda iklan + isi ulang otomatis (sama seperti di layar Game Space).
++                        LaunchedEffect(energy.cooldownSec > 0, energy.e < MAXE) {
++                            while (energy.cooldownSec > 0 || energy.e < MAXE) {
 +                                delay(1_000L)
 +                                energy.sync()
 +                            }
@@ -561,7 +674,16 @@ diff --git a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt b/app/src
                          val lifecycleOwner = LocalLifecycleOwner.current
                          DisposableEffect(lifecycleOwner, energy) {
                              val observer = LifecycleEventObserver { _, event ->
-@@ -368,16 +374,21 @@
+@@ -358,7 +365,7 @@ fun ConnectScreen(
+                                     text = if (energy.e >= MAXE) {
+                                         "Energi Penuh (${energy.e}/$MAXE)"
+                                     } else {
+-                                        "Energi ${energy.e}/$MAXE • Tonton iklan untuk isi"
++                                        "Energi ${energy.e}/$MAXE • +1 otomatis dalam ${formatRegen(energy.regenSec)}"
+                                     },
+                                     style = MaterialTheme.typography.labelSmall.copy(
+                                         fontFamily = MonoFontFamily
+@@ -368,16 +375,21 @@ fun ConnectScreen(
  
                                  if (energy.e < MAXE) {
                                      TextButton(
@@ -590,7 +712,7 @@ diff --git a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt b/app/src
                                                      },
                                                      onNone = {
                                                          adStatusMsg = "Iklan belum siap, coba lagi sebentar."
-@@ -390,13 +401,13 @@
+@@ -390,13 +402,13 @@ fun ConnectScreen(
                                          Icon(
                                              imageVector = Icons.Filled.Bolt,
                                              contentDescription = null,
@@ -608,8 +730,9 @@ diff --git a/app/src/main/java/com/example/ui/screens/ConnectScreen.kt b/app/src
                                              style = MaterialTheme.typography.labelSmall
                                          )
 diff --git a/app/src/main/res/xml/backup_rules.xml b/app/src/main/res/xml/backup_rules.xml
---- a/app/src/main/res/xml/backup_rules.xml	2026-12-11 07:44:09.835981135 +0000
-+++ b/app/src/main/res/xml/backup_rules.xml	2026-12-11 07:44:09.837797643 +0000
+index 90529f8..73c5108 100644
+--- a/app/src/main/res/xml/backup_rules.xml
++++ b/app/src/main/res/xml/backup_rules.xml
 @@ -1,13 +1,5 @@
 -<?xml version="1.0" encoding="utf-8"?><!--
 -   Sample backup rules file; uncomment and customize as necessary.
@@ -628,8 +751,9 @@ diff --git a/app/src/main/res/xml/backup_rules.xml b/app/src/main/res/xml/backup
 +    <exclude domain="sharedpref" path="energy_v2.xml" />
  </full-backup-content>
 diff --git a/app/src/main/res/xml/data_extraction_rules.xml b/app/src/main/res/xml/data_extraction_rules.xml
---- a/app/src/main/res/xml/data_extraction_rules.xml	2026-12-11 07:44:09.835992506 +0000
-+++ b/app/src/main/res/xml/data_extraction_rules.xml	2026-12-11 07:44:09.837808147 +0000
+index 0c4f95c..14222d5 100644
+--- a/app/src/main/res/xml/data_extraction_rules.xml
++++ b/app/src/main/res/xml/data_extraction_rules.xml
 @@ -1,19 +1,10 @@
 -<?xml version="1.0" encoding="utf-8"?><!--
 -   Sample data extraction rules file; uncomment and customize as necessary.
