@@ -45,7 +45,6 @@ import com.example.ffsensi.model.SensiProfilePreset
 import com.example.ffsensi.model.SensitivityRecommendation
 import com.example.gamespace.GameHardwareTelemetry
 import com.example.gamespace.GameSpaceManager
-import com.example.gamespace.GameTurboService
 import com.example.gamespace.InstalledGameApp
 import com.example.smartdpi.SmartDpiResolutionEngine
 import com.example.smartdpi.SmartSwitchProfile
@@ -55,6 +54,14 @@ import com.example.tweak.RootGamingProfile
 import com.example.tweak.TextureTweakManager
 import com.example.optimizer.GamingDnsPreset
 import com.example.optimizer.TouchBoostConfig
+import com.example.optimizer.PrimeBenchmarkDetail
+import com.example.optimizer.PrimeBenchmarkEngine
+import com.example.optimizer.PrimeBenchmarkLiveState
+import com.example.optimizer.PrimeBenchmarkStore
+import com.example.optimizer.PrimeHardwareInfo
+import com.example.optimizer.PrimeHardwareInspector
+import com.example.optimizer.PrimeStressTestResult
+import kotlinx.coroutines.Job
 import com.example.optimizer.engine.GameOptimizerEngine
 import com.example.optimizer.model.OptimizationRunSummary
 import com.example.optimizer.model.OptimizerModule
@@ -62,12 +69,11 @@ import com.example.optimizer.model.OptimizerPreset
 import com.example.optimizer.model.TweakItem
 import com.example.overlay.FpsMetrics
 import com.example.overlay.FpsMonitor
-import com.example.overlay.FpsOverlayService
+import com.example.gamespace.OverlayService
 import com.example.overlay.FpsSourceMode
 import com.example.shizuku.ShizukuManager
 import com.example.shizuku.ShizukuStatus
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -150,9 +156,9 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     val isDiscovering: StateFlow<Boolean> = mdnsDiscovery.isDiscovering
     val shizukuStatus: StateFlow<ShizukuStatus> = shizukuManager.status
     val fpsMetrics: StateFlow<FpsMetrics> = fpsMonitor.metrics
-    val isSystemFpsOverlayRunning: StateFlow<Boolean> = FpsOverlayService.isOverlayRunning
-    val isGameTurboRunning: StateFlow<Boolean> = GameTurboService.isServiceRunning
-    val activeTurboGameName: StateFlow<String?> = GameTurboService.activeGameName
+    val isSystemFpsOverlayRunning: StateFlow<Boolean> = OverlayService.isRunningFlow
+    val isGameTurboRunning: StateFlow<Boolean> = OverlayService.isRunningFlow
+    val activeTurboGameName: StateFlow<String?> = OverlayService.activeGameName
 
     private val _hasOverlayPermission = MutableStateFlow(Settings.canDrawOverlays(application))
     val hasOverlayPermission: StateFlow<Boolean> = _hasOverlayPermission.asStateFlow()
@@ -273,6 +279,26 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     private val _benchmarkProgressText = MutableStateFlow<String?>(null)
     val benchmarkProgressText: StateFlow<String?> = _benchmarkProgressText.asStateFlow()
 
+    private val _benchmarkLiveState = MutableStateFlow<PrimeBenchmarkLiveState?>(null)
+    val benchmarkLiveState: StateFlow<PrimeBenchmarkLiveState?> = _benchmarkLiveState.asStateFlow()
+
+    private val _benchmarkDetails = MutableStateFlow<Map<String, PrimeBenchmarkDetail>>(
+        PrimeBenchmarkStore.load(application)
+    )
+    val benchmarkDetails: StateFlow<Map<String, PrimeBenchmarkDetail>> = _benchmarkDetails.asStateFlow()
+
+    private val _stressTestResult = MutableStateFlow<PrimeStressTestResult?>(
+        PrimeBenchmarkStore.loadStress(application)
+    )
+    val stressTestResult: StateFlow<PrimeStressTestResult?> = _stressTestResult.asStateFlow()
+
+    private val _hardwareInfo = MutableStateFlow(
+        PrimeHardwareInspector.read(application)
+    )
+    val hardwareInfo: StateFlow<PrimeHardwareInfo> = _hardwareInfo.asStateFlow()
+
+    private var benchmarkJob: Job? = null
+
     // === FREE FIRE SENSI STATES ===
     private val sensiEngine: FreeFireSensiEngine
 
@@ -343,40 +369,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             _keyFingerprint.value = runCatching { keyManager.getCertificateFingerprint() }.getOrDefault("")
         }
 
-        FpsOverlayService.attachSharedMonitorProvider { fpsMonitor }
-        GameTurboService.attachRuntimeHooks(
-            monitorProvider = { fpsMonitor },
-            tuningHandler = { profile, targetPkg, enable ->
-                val isBridgeReady = (connectionState.value is AdbConnectionState.Connected) ||
-                    shizukuStatus.value.isReady
-                if (isBridgeReady && !_isExecuting.value) {
-                    val script = GameSpaceManager.buildTuningScript(
-                        profile = profile,
-                        fastAnimations = preferences.value.gameFastAnimations,
-                        targetGamePackage = targetPkg,
-                        enableGameMode = enable
-                    )
-                    runSilentBridgeScript(
-                        scriptName = "Game Turbo (${profile.label})",
-                        commandPreview = if (targetPkg != null) "cmd game mode ... $targetPkg" else "game_turbo.sh",
-                        scriptContent = script
-                    )
-                }
-            },
-            ramBoostHandler = {
-                val isBridgeReady = (connectionState.value is AdbConnectionState.Connected) ||
-                    shizukuStatus.value.isReady
-                if (isBridgeReady && !_isExecuting.value) {
-                    runSilentBridgeScript(
-                        scriptName = "Game Turbo RAM Boost",
-                        commandPreview = "am kill-all && pm trim-caches 512M",
-                        scriptContent = GameSpaceManager.buildRamBoostScript()
-                    )
-                }
-            },
-            smartSwitchHandler = { profile, isOpen -> handleSmartSwitch(profile, isOpen) },
-            textureSessionHandler = { profile, pkg, isOpen -> handleTextureSession(profile, pkg, isOpen) }
-        )
+        OverlayService.attachSharedMonitorProvider { fpsMonitor }
         fpsMonitor.start()
         viewModelScope.launch {
             preferences.collect { prefs ->
@@ -809,7 +802,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             if (!enabled) {
                 preferencesManager.setGameTurboMonitorEnabled(false)
-                GameTurboService.stop(context)
+                OverlayService.stop(context)
                 _snackbarEvents.tryEmit("Game Turbo & Game Panel dinonaktifkan.")
                 return@launch
             }
@@ -821,7 +814,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             }
             _hasOverlayPermission.value = true
             preferencesManager.setGameTurboMonitorEnabled(true)
-            GameTurboService.startMonitor(context)
+            OverlayService.start(context)
             val usageGranted = gameSpaceManager.hasUsageStatsPermission()
             _hasUsageStatsPermission.value = usageGranted
             _snackbarEvents.tryEmit(
@@ -847,12 +840,12 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         }
         _hasOverlayPermission.value = true
         viewModelScope.launch { preferencesManager.setGameTurboMonitorEnabled(true) }
-        GameTurboService.showPanelPreview(context)
+        OverlayService.start(context, expandPanel = true)
     }
 
     fun toggleSystemFpsOverlay(context: Context, enable: Boolean) {
         if (!enable) {
-            FpsOverlayService.stop(context)
+            OverlayService.stop(context)
             _snackbarEvents.tryEmit("FPS Overlay sistem dihentikan.")
             return
         }
@@ -863,7 +856,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         _hasOverlayPermission.value = true
-        val started = FpsOverlayService.start(context)
+        val started = OverlayService.start(context)
         if (started) {
             _snackbarEvents.tryEmit("FPS Overlay mengambang diaktifkan.")
         }
@@ -903,7 +896,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 if (prefs.gameAutoFpsOverlay) {
                     if (Settings.canDrawOverlays(context)) {
-                        FpsOverlayService.start(context)
+                        OverlayService.start(context)
                     } else {
                         preferencesManager.setShowInAppFpsOverlay(true)
                     }
@@ -923,7 +916,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
                     gameSpaceManager.setDoNotDisturb(false)
                 }
                 if (prefs.gameAutoFpsOverlay) {
-                    FpsOverlayService.stop(context)
+                    OverlayService.stop(context)
                     preferencesManager.setShowInAppFpsOverlay(false)
                 }
                 applyGameTuningIfBridgeReady(enableGameMode = false, targetPackage = null)
@@ -1076,7 +1069,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             }
             if (prefs.gameAutoFpsOverlay) {
                 if (Settings.canDrawOverlays(context)) {
-                    FpsOverlayService.start(context)
+                    OverlayService.start(context)
                 } else {
                     preferencesManager.setShowInAppFpsOverlay(true)
                 }
@@ -1091,7 +1084,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
             }
             if (Settings.canDrawOverlays(context)) {
                 preferencesManager.setGameTurboMonitorEnabled(true)
-                GameTurboService.notifyGameLaunched(context, game.packageName, game.appName)
+                OverlayService.start(context, gamePkg = game.packageName, gameName = game.appName)
             }
             val launched = gameSpaceManager.launchApp(game.packageName)
             if (!launched && usesTextureSession) {
@@ -1608,7 +1601,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
-     * Dipanggil GameTurboService (dan launchGameInSpace sebelum game dibuka).
+     * Dipanggil OverlayService (dan launchGameInSpace sebelum game dibuka).
      * isOpen=true: terapkan profil; isOpen=false: kembalikan ke nilai asli. Idempoten.
      */
     private suspend fun handleTextureSession(profile: TextureSessionProfile, packageName: String, isOpen: Boolean) {
@@ -1660,7 +1653,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    /** Dipanggil GameTurboService: isOpen=true saat game target dibuka, false saat ditinggalkan. */
+    /** Dipanggil OverlayService: isOpen=true saat game target dibuka, false saat ditinggalkan. */
     private suspend fun handleSmartSwitch(profile: SmartSwitchProfile, isOpen: Boolean) {
         smartSwitchMutex.withLock {
             val bridgeReady = (connectionState.value is AdbConnectionState.Connected) ||
@@ -1774,50 +1767,105 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
 
     fun runBenchmarkTest(gamePackage: String, appName: String) {
         if (_isBenchmarking.value) return
-        viewModelScope.launch {
+        benchmarkJob = viewModelScope.launch {
             _isBenchmarking.value = true
-            _benchmarkProgressText.value = "Mengukur..."
-            val fpsSamples = mutableListOf<Float>()
-            val batteryTempSamples = mutableListOf<Float>()
-            var dropCount = 0
+            _benchmarkProgressText.value = "Menyiapkan benchmark..."
+            try {
+                val existingBenchmarks = repository.optimizerBenchmarks.first()
+                val hasPrevious = existingBenchmarks.any { it.packageName == gamePackage }
+                val stageStr = if (!hasPrevious) "BEFORE" else "AFTER"
 
-            val durationSec = 15
-            for (i in 1..durationSec) {
-                _benchmarkProgressText.value = "Mengukur ($i/$durationSec detik)..."
-                delay(1000L)
-                val currentFps = fpsMetrics.value.fps.toFloat()
-                if (currentFps > 0f) fpsSamples.add(currentFps)
-                if (currentFps < 45f) dropCount++
-                batteryTempSamples.add(_gameTelemetry.value.batteryTempC)
+                val detail = PrimeBenchmarkEngine.run(
+                    context = getApplication(),
+                    packageName = gamePackage,
+                    stage = stageStr,
+                    telemetryProvider = { _gameTelemetry.value },
+                    onProgress = { live ->
+                        _benchmarkLiveState.value = live
+                        _benchmarkProgressText.value = live.statusText
+                    }
+                )
+
+                _benchmarkDetails.value = PrimeBenchmarkStore.save(getApplication(), detail)
+                val avgTemp = ((detail.startTempC + detail.endTempC) / 2f * 10f).roundToInt() / 10f
+
+                repository.saveBenchmarkResult(
+                    BenchmarkResultEntity(
+                        packageName = gamePackage,
+                        appName = appName,
+                        preset = _optimizerPreset.value.label,
+                        stage = stageStr,
+                        avgFps = detail.avgFps,
+                        minFps = detail.minFps,
+                        maxFps = detail.maxFps,
+                        frameDrops = detail.frameDrops,
+                        avgBatteryTempC = avgTemp,
+                        durationSec = 12
+                    )
+                )
+
+                _snackbarEvents.tryEmit(
+                    "Benchmark $appName ($stageStr) selesai! Skor: ${detail.totalScore} • Avg ${detail.avgFps} FPS"
+                )
+            } finally {
+                _isBenchmarking.value = false
+                _benchmarkProgressText.value = null
+                _benchmarkLiveState.value = null
             }
+        }
+    }
 
-            val avgFps = if (fpsSamples.isNotEmpty()) fpsSamples.average().toFloat() else 60.0f
-            val minFps = if (fpsSamples.isNotEmpty()) fpsSamples.minOrNull() ?: 60f else 60.0f
-            val maxFps = if (fpsSamples.isNotEmpty()) fpsSamples.maxOrNull() ?: 60f else 60.0f
-            val avgTemp = if (batteryTempSamples.isNotEmpty()) batteryTempSamples.average().toFloat() else 35.0f
-
-            val existingBenchmarks = repository.optimizerBenchmarks.first()
-            val hasPrevious = existingBenchmarks.any { it.packageName == gamePackage }
-            val stageStr = if (!hasPrevious) "BEFORE" else "AFTER"
-
-            repository.saveBenchmarkResult(
-                BenchmarkResultEntity(
+    fun runStressTest(gamePackage: String, appName: String, durationSec: Int = 180) {
+        if (_isBenchmarking.value) return
+        benchmarkJob = viewModelScope.launch {
+            _isBenchmarking.value = true
+            _benchmarkProgressText.value = "Memulai Thermal Stress Test..."
+            try {
+                val result = PrimeBenchmarkEngine.runStressTest(
+                    context = getApplication(),
                     packageName = gamePackage,
                     appName = appName,
-                    preset = _optimizerPreset.value.label,
-                    stage = stageStr,
-                    avgFps = (avgFps * 10f).roundToInt() / 10f,
-                    minFps = (minFps * 10f).roundToInt() / 10f,
-                    maxFps = (maxFps * 10f).roundToInt() / 10f,
-                    frameDrops = dropCount,
-                    avgBatteryTempC = (avgTemp * 10f).roundToInt() / 10f,
-                    durationSec = durationSec
+                    durationSec = durationSec,
+                    telemetryProvider = { _gameTelemetry.value },
+                    onProgress = { live ->
+                        _benchmarkLiveState.value = live
+                        _benchmarkProgressText.value = live.statusText
+                    }
                 )
-            )
+                _stressTestResult.value = PrimeBenchmarkStore.saveStress(getApplication(), result)
+                _snackbarEvents.tryEmit(
+                    "Stress Test selesai! Stabilitas: ${result.stabilityPercent}% • Suhu puncak: ${result.peakTempC}°C"
+                )
+            } finally {
+                _isBenchmarking.value = false
+                _benchmarkProgressText.value = null
+                _benchmarkLiveState.value = null
+            }
+        }
+    }
 
-            _isBenchmarking.value = false
-            _benchmarkProgressText.value = null
-            _snackbarEvents.tryEmit("Benchmark $appName ($stageStr) selesai! Avg FPS: ${(avgFps * 10f).roundToInt() / 10f}")
+    fun stopBenchmarkOrStress() {
+        benchmarkJob?.cancel()
+        benchmarkJob = null
+        _isBenchmarking.value = false
+        _benchmarkProgressText.value = null
+        _benchmarkLiveState.value = null
+    }
+
+    fun refreshHardwareInfo() {
+        _hardwareInfo.value = PrimeHardwareInspector.read(
+            getApplication(),
+            refreshRateHz = fpsMetrics.value.refreshRateHz
+        )
+    }
+
+    fun clearBenchmarkHistory() {
+        viewModelScope.launch {
+            repository.clearBenchmarks()
+            PrimeBenchmarkStore.clearAll(getApplication())
+            _benchmarkDetails.value = emptyMap()
+            _stressTestResult.value = null
+            _snackbarEvents.tryEmit("Riwayat benchmark & baseline BEFORE/AFTER direset.")
         }
     }
 
@@ -2432,7 +2480,7 @@ class ShellBridgeViewModel(application: Application) : AndroidViewModel(applicat
         mdnsDiscovery.stopDiscovery()
         adbClient.disconnect()
         shizukuManager.dispose()
-        if (!FpsOverlayService.isOverlayRunning.value) {
+        if (!OverlayService.isRunningFlow.value) {
             fpsMonitor.stop()
         }
     }

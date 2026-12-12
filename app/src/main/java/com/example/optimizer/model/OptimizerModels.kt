@@ -39,6 +39,18 @@ enum class OptimizerPreset(
             OptimizerModule.DEX_COMPILER
         )
     ),
+    HARIAN(
+        id = "daily",
+        label = "Harian",
+        description = "Optimasi HP harian: Smooth UI (animasi 0.5x & anti-blur), Responsivitas, Dex Compiler, & Cleaner tanpa memaksa clock tinggi.",
+        risk = TweakRisk.LOW,
+        recommendedModules = setOf(
+            OptimizerModule.SMOOTH_UI,
+            OptimizerModule.RESPONSIVENESS,
+            OptimizerModule.DEX_COMPILER,
+            OptimizerModule.CLEANER
+        )
+    ),
     SEIMBANG(
         id = "balanced",
         label = "Seimbang",

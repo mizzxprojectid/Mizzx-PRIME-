@@ -73,6 +73,8 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +94,21 @@ import com.example.data.OptimizerBackupEntity
 import com.example.data.OptimizerLogEntity
 import com.example.gamespace.GameHardwareTelemetry
 import com.example.gamespace.InstalledGameApp
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.example.optimizer.BenchmarkGrade
+import com.example.optimizer.PrimeHardwareInfo
+import com.example.optimizer.PrimeStressTestResult
+import com.example.optimizer.StressSample
+import com.example.optimizer.PrimeBenchmarkDetail
+import com.example.optimizer.PrimeBenchmarkLiveState
+import com.example.optimizer.PrimeBenchmarkStore
 import com.example.optimizer.engine.GameOptimizerEngine
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import com.example.optimizer.model.OptimizationRunSummary
 import com.example.optimizer.model.OptimizerModule
 import com.example.optimizer.model.OptimizerPreset
@@ -1024,66 +1040,170 @@ fun BenchmarkSection(
     benchmarks: List<BenchmarkResultEntity>,
     isBenchmarking: Boolean,
     benchmarkProgressText: String?,
-    onRunBenchmark: (String, String) -> Unit
+    onRunBenchmark: (String, String) -> Unit,
+    benchmarkLiveState: PrimeBenchmarkLiveState? = null,
+    benchmarkDetails: Map<String, PrimeBenchmarkDetail> = emptyMap(),
+    stressTestResult: PrimeStressTestResult? = null,
+    hardwareInfo: PrimeHardwareInfo? = null,
+    onRunStressTest: (String, String) -> Unit = { _, _ -> },
+    onStopBenchmark: () -> Unit = {},
+    onRefreshHardware: () -> Unit = {},
+    onClearBenchmarks: () -> Unit = {}
 ) {
-    var selectedGamePackage by remember { mutableStateOf(installedGames.firstOrNull()?.packageName ?: "") }
+    val systemTargetPkg = "id.mizzxproject.prime.system"
+    val targets = remember(installedGames) {
+        if (installedGames.isNotEmpty()) {
+            installedGames.map { it.packageName to it.appName } + (systemTargetPkg to "Sistem Umum")
+        } else {
+            listOf(systemTargetPkg to "Sistem Umum")
+        }
+    }
+    var selectedGamePackage by remember(targets) {
+        mutableStateOf(targets.firstOrNull()?.first ?: systemTargetPkg)
+    }
+    var selectedMode by rememberSaveable { mutableIntStateOf(0) } // 0 = Quick, 1 = Stress 3m
+    val selectedTarget = targets.firstOrNull { it.first == selectedGamePackage } ?: targets.first()
+    val beforeDetail = benchmarkDetails[PrimeBenchmarkStore.keyFor(selectedTarget.first, "BEFORE")]
+    val afterDetail = benchmarkDetails[PrimeBenchmarkStore.keyFor(selectedTarget.first, "AFTER")]
+    val latestDetail = afterDetail ?: beforeDetail
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Text("BENCHMARK SEBELUM / SESUDAH", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(
-                "Ukur performa FPS rata-rata, frame drop, dan suhu baterai secara langsung untuk membuktikan efektivitas optimasi.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("PRIME BENCHMARK SUITE", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (benchmarks.isNotEmpty() || benchmarkDetails.isNotEmpty() || stressTestResult != null) {
+                        TextButton(
+                            onClick = onClearBenchmarks,
+                            enabled = !isBenchmarking
+                        ) {
+                            Text("Reset Baseline", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                Text(
+                    "Uji 5 pilar nyata (CPU Single/Multi, RAM, Storage I/O, GPU & 1% Low FPS, Termal) atau Stress Test 3 menit untuk melihat titik throttling.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-            if (installedGames.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = selectedMode == 0,
+                        onClick = { if (!isBenchmarking) selectedMode = 0 },
+                        label = { Text("Quick Benchmark (~12s)") }
+                    )
+                    FilterChip(
+                        selected = selectedMode == 1,
+                        onClick = { if (!isBenchmarking) selectedMode = 1 },
+                        label = { Text("Stress Test (3m)") }
+                    )
+                }
+
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(installedGames) { game ->
+                    items(targets) { (pkg, label) ->
                         FilterChip(
-                            selected = game.packageName == selectedGamePackage,
-                            onClick = { selectedGamePackage = game.packageName },
-                            label = { Text(game.appName) }
+                            selected = pkg == selectedTarget.first,
+                            onClick = { if (!isBenchmarking) selectedGamePackage = pkg },
+                            label = { Text(label) }
                         )
                     }
                 }
 
-                val selectedGame = installedGames.firstOrNull { it.packageName == selectedGamePackage }
-                if (selectedGame != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onRunBenchmark(selectedGame.packageName, selectedGame.appName) },
-                            enabled = !isBenchmarking,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (isBenchmarking) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(benchmarkProgressText ?: "Pengujian...")
+                if (isBenchmarking && benchmarkLiveState != null) {
+                    BenchmarkStressArenaCard(liveState = benchmarkLiveState)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (selectedMode == 0) {
+                                onRunBenchmark(selectedTarget.first, selectedTarget.second)
                             } else {
-                                Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Ukur Benchmark (15s)")
+                                onRunStressTest(selectedTarget.first, selectedTarget.second)
                             }
+                        },
+                        enabled = !isBenchmarking,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (isBenchmarking) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(benchmarkProgressText ?: "Mengukur...")
+                        } else {
+                            Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            if (selectedMode == 0) {
+                                val nextStage = if (beforeDetail == null) "BEFORE" else "AFTER"
+                                Text("Mulai Benchmark ($nextStage)")
+                            } else {
+                                Text("Mulai Stress Test (3 Menit)")
+                            }
+                        }
+                    }
+
+                    if (isBenchmarking) {
+                        OutlinedButton(onClick = onStopBenchmark) {
+                            Text("Hentikan")
                         }
                     }
                 }
             }
+        }
 
-            if (benchmarks.isNotEmpty()) {
-                Text("Riwayat Pengujian Benchmark:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    benchmarks.forEach { b ->
+        if (beforeDetail != null && afterDetail != null) {
+            BenchmarkComparisonCard(
+                title = selectedTarget.second,
+                before = beforeDetail,
+                after = afterDetail
+            )
+        }
+
+        if (latestDetail != null) {
+            BenchmarkScoreBreakdownCard(
+                title = selectedTarget.second,
+                detail = latestDetail
+            )
+        }
+
+        if (stressTestResult != null) {
+            StressTestSummaryCard(result = stressTestResult)
+        }
+
+        if (hardwareInfo != null) {
+            HardwareInspectorCard(
+                info = hardwareInfo,
+                onRefresh = onRefreshHardware
+            )
+        }
+
+        if (benchmarks.isNotEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Riwayat Pengujian Benchmark", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    benchmarks.take(8).forEach { b ->
+                        val det = benchmarkDetails[PrimeBenchmarkStore.keyFor(b.packageName, b.stage)]
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1092,16 +1212,417 @@ fun BenchmarkSection(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text("${b.appName} (${b.stage})", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                                Text("Avg FPS: ${b.avgFps} • Min: ${b.minFps} • Max: ${b.maxFps}", style = MaterialTheme.typography.bodySmall)
-                                Text("Frame Drop: ${b.frameDrops} • Suhu: ${b.avgBatteryTempC}°C", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    "Avg: ${b.avgFps} FPS • Min: ${b.minFps} • Max: ${b.maxFps}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "Drop: ${b.frameDrops} • Suhu: ${b.avgBatteryTempC}°C • Preset: ${b.preset}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (det != null) {
+                                val grade = BenchmarkGrade.fromScore(det.totalScore)
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        "${det.totalScore}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        "GRADE ${grade.badge}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BenchmarkStressArenaCard(liveState: PrimeBenchmarkLiveState) {
+    var tick by remember { mutableStateOf(0f) }
+    LaunchedEffect(liveState.isStressRenderActive, liveState.phase) {
+        while (true) {
+            withFrameNanos { ns ->
+                tick = (ns / 1_000_000_000f) * 2.2f
+            }
+        }
+    }
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF0A1118), RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                liveState.phase.label.uppercase(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = primaryColor
+            )
+            Text(
+                if (liveState.liveFps > 0f) "${liveState.liveFps.roundToInt()} FPS • ${liveState.liveTempC}°C"
+                else "${liveState.liveTempC}°C",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFB7C9D6)
+            )
+        }
+
+        if (liveState.isStressRenderActive) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+            ) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val radius = size.minDimension * 0.36f
+                for (r in 1..3) {
+                    drawCircle(
+                        color = primaryColor.copy(alpha = 0.16f * r),
+                        radius = radius * (r / 3f),
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.5f)
+                    )
+                }
+                val vertices = 8
+                val pts = (0 until vertices).map { i ->
+                    val angle = tick + (i * (2f * Math.PI.toFloat() / vertices))
+                    val wobble = 1f + 0.18f * sin(tick * 1.7f + i)
+                    Offset(
+                        cx + cos(angle) * radius * wobble,
+                        cy + sin(angle) * radius * 0.72f * wobble
+                    )
+                }
+                for (i in pts.indices) {
+                    for (j in i + 1 until pts.size) {
+                        drawLine(
+                            color = if ((i + j) % 2 == 0) primaryColor.copy(alpha = 0.55f) else tertiaryColor.copy(alpha = 0.4f),
+                            start = pts[i],
+                            end = pts[j],
+                            strokeWidth = 1.6f
+                        )
+                    }
+                }
+                for (p in 0 until 24) {
+                    val pa = tick * 1.4f + p * 0.52f
+                    val pr = radius * (0.35f + (p % 6) * 0.14f)
+                    drawCircle(
+                        color = tertiaryColor.copy(alpha = 0.75f),
+                        radius = 2.6f,
+                        center = Offset(cx + cos(pa) * pr * 1.35f, cy + sin(pa * 1.2f) * pr * 0.75f)
+                    )
+                }
+            }
+        }
+
+        if (liveState.stressSamples.size >= 2) {
+            StressCurveChart(samples = liveState.stressSamples)
+        }
+
+        LinearProgressIndicator(
+            progress = { liveState.progress.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun StressCurveChart(samples: List<StressSample>) {
+    val fpsColor = MaterialTheme.colorScheme.primary
+    val tempColor = MaterialTheme.colorScheme.error
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Kurva FPS (Hijau) vs Suhu °C (Merah)", style = MaterialTheme.typography.labelSmall, color = Color(0xFFB7C9D6))
+            val last = samples.lastOrNull()
+            if (last != null) {
+                Text("${last.fps} FPS • ${last.tempC}°C", style = MaterialTheme.typography.labelSmall, color = fpsColor)
+            }
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(84.dp)
+                .background(Color(0xFF070C12), RoundedCornerShape(8.dp))
+        ) {
+            if (samples.size < 2) return@Canvas
+            val w = size.width
+            val h = size.height
+            val pad = 8f
+            val minFps = (samples.minOf { it.fps } - 5f).coerceAtLeast(0f)
+            val maxFps = (samples.maxOf { it.fps } + 5f).coerceAtLeast(minFps + 10f)
+            val minTemp = (samples.minOf { it.tempC } - 2f).coerceAtLeast(20f)
+            val maxTemp = (samples.maxOf { it.tempC } + 2f).coerceAtLeast(minTemp + 5f)
+
+            val fpsPath = Path()
+            val tempPath = Path()
+            samples.forEachIndexed { idx, s ->
+                val x = pad + (idx.toFloat() / (samples.size - 1).coerceAtLeast(1)) * (w - pad * 2)
+                val fy = h - pad - ((s.fps - minFps) / (maxFps - minFps)) * (h - pad * 2)
+                val ty = h - pad - ((s.tempC - minTemp) / (maxTemp - minTemp)) * (h - pad * 2)
+                if (idx == 0) {
+                    fpsPath.moveTo(x, fy)
+                    tempPath.moveTo(x, ty)
+                } else {
+                    fpsPath.lineTo(x, fy)
+                    tempPath.lineTo(x, ty)
+                }
+            }
+            drawPath(fpsPath, color = fpsColor, style = Stroke(width = 3f))
+            drawPath(tempPath, color = tempColor, style = Stroke(width = 2.4f))
+        }
+    }
+}
+
+@Composable
+private fun StressTestSummaryCard(result: PrimeStressTestResult) {
+    val accent = if (result.throttled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("HASIL THERMAL STRESS TEST (${result.appName})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (result.throttled) "Terdeteksi Thermal Throttling" else "Termal Stabil Tanpa Drop Ekstrem",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text(
+                    "${result.stabilityPercent}%",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = accent
+                )
+            }
+            if (result.samples.size >= 2) {
+                StressCurveChart(samples = result.samples)
+            }
+            Text(
+                "Avg: ${result.avgFps} FPS • Min: ${result.minFps} • Max: ${result.maxFps} • Suhu: ${result.startTempC}°C → Puncak ${result.peakTempC}°C",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun HardwareInspectorCard(
+    info: PrimeHardwareInfo,
+    onRefresh: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("INFO HARDWARE & SENSOR", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                TextButton(onClick = onRefresh) {
+                    Text("Segarkan Clock", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Text("${info.deviceModel} • ${info.androidVersion}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            Text("SoC: ${info.socName} (${info.abi}) • ${info.cpuCores} Core", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("RAM: ${info.availRamMb} MB bebas / ${info.totalRamMb} MB • Layar: ${info.screenResolution} @ ${info.refreshRateHz} Hz", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val freqsText = info.coreFreqsMhz.mapIndexed { idx, mhz ->
+                if (mhz > 0) "C$idx:${mhz}MHz" else "C$idx:-"
+            }.joinToString(" • ")
+            Text("Clock CPU: $freqsText", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text(
+                "Sensor: Gyro (${if (info.hasGyroscope) "Ada" else "Tidak"}) • Accel (${if (info.hasAccelerometer) "Ada" else "Tidak"}) • Magnet (${if (info.hasMagnetometer) "Ada" else "Tidak"})",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun BenchmarkComparisonCard(
+    title: String,
+    before: PrimeBenchmarkDetail,
+    after: PrimeBenchmarkDetail
+) {
+    val scoreDiff = after.totalScore - before.totalScore
+    val scorePct = if (before.totalScore > 0) ((scoreDiff.toFloat() / before.totalScore) * 100f).roundToInt() else 0
+    val fpsDiff = ((after.avgFps - before.avgFps) * 10f).roundToInt() / 10f
+    val lowDiff = ((after.onePercentLowFps - before.onePercentLowFps) * 10f).roundToInt() / 10f
+    val tempDiff = ((after.endTempC - before.endTempC) * 10f).roundToInt() / 10f
+    val positive = scoreDiff >= 0
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            1.dp,
+            (if (positive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error).copy(alpha = 0.6f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("PERBANDINGAN BEFORE vs AFTER • $title", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (scorePct >= 0) "+$scorePct%" else "$scorePct%",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (positive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("Skor Total", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${before.totalScore} → ${after.totalScore}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                }
+                Column {
+                    Text("Avg FPS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${before.avgFps} → ${after.avgFps} (${if (fpsDiff >= 0) "+$fpsDiff" else "$fpsDiff"})", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("1% Low FPS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${before.onePercentLowFps} → ${after.onePercentLowFps} (${if (lowDiff >= 0) "+$lowDiff" else "$lowDiff"})", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                }
+                Column {
+                    Text("Suhu Akhir", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${before.endTempC}°C → ${after.endTempC}°C (${if (tempDiff >= 0) "+$tempDiff" else "$tempDiff"}°C)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BenchmarkScoreBreakdownCard(
+    title: String,
+    detail: PrimeBenchmarkDetail
+) {
+    val grade = BenchmarkGrade.fromScore(detail.totalScore)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("SKOR PRIME • $title (${detail.stage})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Grade ${grade.badge} (${grade.label}) • 1% Low ${detail.onePercentLowFps} FPS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text(
+                    "${detail.totalScore}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            BenchmarkPillarBar("CPU (${detail.cpuSingleScore} Single / ${detail.cpuMultiScore} Multi)", detail.cpuScore, 200_000f, MaterialTheme.colorScheme.primary)
+            BenchmarkPillarBar("GPU & Frame Pacing", detail.gpuUxScore, 180_000f, MaterialTheme.colorScheme.secondary)
+            BenchmarkPillarBar("Memori RAM (${detail.ramBandwidthMbPerSec} MB/s)", detail.memScore, 100_000f, MaterialTheme.colorScheme.tertiary)
+            BenchmarkPillarBar("Storage I/O (R:${detail.storageReadMbPerSec} / W:${detail.storageWriteMbPerSec} MB/s)", detail.storageScore, 80_000f, MaterialTheme.colorScheme.secondary)
+            BenchmarkPillarBar("Stabilitas Termal", detail.stabilityScore, 50_000f, MaterialTheme.colorScheme.primary)
+
+            Text(
+                "Frame Time: ${detail.avgFrameTimeMs} ms • Suhu: ${detail.startTempC}°C → ${detail.endTempC}°C • Drop: ${detail.frameDrops}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun BenchmarkPillarBar(
+    label: String,
+    score: Int,
+    referenceMax: Float,
+    color: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            Text("$score", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = color)
+        }
+        LinearProgressIndicator(
+            progress = { (score / referenceMax).coerceIn(0.05f, 1f) },
+            color = color,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

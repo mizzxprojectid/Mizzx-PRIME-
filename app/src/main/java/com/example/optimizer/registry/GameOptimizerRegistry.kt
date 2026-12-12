@@ -85,7 +85,7 @@ object GameOptimizerRegistry {
             risk = TweakRisk.MEDIUM,
             minSdk = 30,
             applyCmdBuilder = { _, preset ->
-                val enable = preset != OptimizerPreset.HEMAT
+                val enable = preset != OptimizerPreset.HEMAT && preset != OptimizerPreset.HARIAN
                 "cmd power set-fixed-performance-mode-enabled $enable"
             },
             readCmdBuilder = { "dumpsys power | grep -i mFixedPerformanceModeEnabled | head -n 1" },
@@ -101,6 +101,7 @@ object GameOptimizerRegistry {
             applyCmdBuilder = { _, preset ->
                 val speed = when (preset) {
                     OptimizerPreset.HEMAT -> 3
+                    OptimizerPreset.HARIAN -> 4
                     OptimizerPreset.SEIMBANG -> 5
                     OptimizerPreset.PERFORMA_MAKSIMAL -> 7
                 }
@@ -122,6 +123,7 @@ object GameOptimizerRegistry {
             applyCmdBuilder = { _, preset ->
                 val limit = when (preset) {
                     OptimizerPreset.HEMAT -> 32
+                    OptimizerPreset.HARIAN -> 20
                     OptimizerPreset.SEIMBANG -> 16
                     OptimizerPreset.PERFORMA_MAKSIMAL -> 8
                 }
@@ -201,7 +203,7 @@ object GameOptimizerRegistry {
             minSdk = 31,
             isPerPackage = true,
             applyCmdBuilder = { pkg, preset ->
-                val mode = if (preset == OptimizerPreset.HEMAT) "standard" else "performance"
+                val mode = if (preset == OptimizerPreset.HEMAT || preset == OptimizerPreset.HARIAN) "standard" else "performance"
                 "cmd game mode $mode $pkg"
             },
             readCmdBuilder = { pkg ->
@@ -271,7 +273,7 @@ object GameOptimizerRegistry {
             minSdk = 24,
             isPerPackage = true,
             applyCmdBuilder = { pkg, preset ->
-                val mode = if (preset == OptimizerPreset.HEMAT) "speed-profile" else "speed"
+                val mode = if (preset == OptimizerPreset.HEMAT || preset == OptimizerPreset.HARIAN) "speed-profile" else "speed"
                 "cmd package compile -m $mode -f $pkg"
             },
             readCmdBuilder = { pkg ->

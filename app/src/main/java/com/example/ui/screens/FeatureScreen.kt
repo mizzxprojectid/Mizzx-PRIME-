@@ -226,10 +226,12 @@ fun FeatureScreen(
                                     onExecuteHyperBoost = {
                                         onExecuteShellCommands(
                                             listOf(
+                                                "cmd power set-fixed-performance-mode-enabled true",
+                                                "settings put global disable_window_blurs 1",
                                                 "settings put system pointer_speed 7",
                                                 "settings put secure long_press_timeout 180",
-                                                "setprop debug.hwui.force_msaa true",
-                                                "sync && echo 3 > /proc/sys/vm/drop_caches"
+                                                "am kill-all",
+                                                "pm trim-caches 512M"
                                             ),
                                             false
                                         )

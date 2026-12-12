@@ -54,10 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.gamespace.GameTurboService
 import kotlinx.coroutines.launch
 import com.example.gamespace.OverlayService
-import com.example.overlay.FpsOverlayService
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.PrimeBrandMark
 import com.example.ui.theme.ShellBridgeTheme
@@ -105,11 +103,7 @@ fun LicenseGate(content: @Composable () -> Unit) {
 
 /** Service fitur yang tidak boleh tetap berjalan tanpa lisensi aktif. */
 internal fun stopProtectedServices(context: Context) {
-    listOf(
-        FpsOverlayService::class.java,
-        GameTurboService::class.java,
-        OverlayService::class.java
-    ).forEach { runCatching { context.stopService(Intent(context, it)) } }
+    listOf(OverlayService::class.java).forEach { runCatching { context.stopService(Intent(context, it)) } }
 }
 
 @Composable

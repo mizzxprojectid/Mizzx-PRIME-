@@ -710,6 +710,10 @@ fun ShellBridgeApp(
                         val optimizerBenchmarks by viewModel.optimizerBenchmarks.collectAsStateWithLifecycle()
                         val isBenchmarking by viewModel.isBenchmarking.collectAsStateWithLifecycle()
                         val benchmarkProgressText by viewModel.benchmarkProgressText.collectAsStateWithLifecycle()
+                        val benchmarkLiveState by viewModel.benchmarkLiveState.collectAsStateWithLifecycle()
+                        val benchmarkDetails by viewModel.benchmarkDetails.collectAsStateWithLifecycle()
+                        val stressTestResult by viewModel.stressTestResult.collectAsStateWithLifecycle()
+                        val hardwareInfo by viewModel.hardwareInfo.collectAsStateWithLifecycle()
                         val ffInstalledGames by viewModel.ffInstalledGames.collectAsStateWithLifecycle()
                         val sensiPreset by viewModel.sensiPreset.collectAsStateWithLifecycle()
                         val sensiTargetPackage by viewModel.sensiTargetPackage.collectAsStateWithLifecycle()
@@ -852,6 +856,10 @@ fun ShellBridgeApp(
                         val optimizerBenchmarks by viewModel.optimizerBenchmarks.collectAsStateWithLifecycle()
                         val isBenchmarking by viewModel.isBenchmarking.collectAsStateWithLifecycle()
                         val benchmarkProgressText by viewModel.benchmarkProgressText.collectAsStateWithLifecycle()
+                        val benchmarkLiveState by viewModel.benchmarkLiveState.collectAsStateWithLifecycle()
+                        val benchmarkDetails by viewModel.benchmarkDetails.collectAsStateWithLifecycle()
+                        val stressTestResult by viewModel.stressTestResult.collectAsStateWithLifecycle()
+                        val hardwareInfo by viewModel.hardwareInfo.collectAsStateWithLifecycle()
                         val logs by viewModel.logs.collectAsStateWithLifecycle()
                         val connectionState by viewModel.connectionState.collectAsStateWithLifecycle()
                         val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
@@ -930,7 +938,15 @@ fun ShellBridgeApp(
                                     benchmarks = optimizerBenchmarks,
                                     isBenchmarking = isBenchmarking,
                                     benchmarkProgressText = benchmarkProgressText,
-                                    onRunBenchmark = viewModel::runBenchmarkTest
+                                    onRunBenchmark = viewModel::runBenchmarkTest,
+                                    benchmarkLiveState = benchmarkLiveState,
+                                    benchmarkDetails = benchmarkDetails,
+                                    stressTestResult = stressTestResult,
+                                    hardwareInfo = hardwareInfo,
+                                    onRunStressTest = { pkg, name -> viewModel.runStressTest(pkg, name) },
+                                    onStopBenchmark = viewModel::stopBenchmarkOrStress,
+                                    onRefreshHardware = viewModel::refreshHardwareInfo,
+                                    onClearBenchmarks = viewModel::clearBenchmarkHistory
                                 )
                             },
                             riwayatTabContent = {
@@ -985,7 +1001,6 @@ fun ShellBridgeApp(
                                 viewModel.setInAppFpsOverlay(false)
                                 viewModel.toggleSystemFpsOverlay(context, false)
                                 context.stopService(android.content.Intent(context, com.example.gamespace.OverlayService::class.java))
-                                context.stopService(android.content.Intent(context, com.example.gamespace.GameTurboService::class.java))
                             },
                             onNavigateToProducts = {
                                 navController.navigate(LicensePackagesRoute()) { launchSingleTop = true }

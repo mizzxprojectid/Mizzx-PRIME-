@@ -111,24 +111,6 @@
         </service>
 
         <service
-            android:name=".overlay.FpsOverlayService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Floating FPS and system performance monitor overlay" />
-        </service>
-
-        <service
-            android:name=".gamespace.GameTurboService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Floating game edge sidebar overlay" />
-        </service>
-
-        <service
             android:name=".gamespace.OverlayService"
             android:exported="false"
             android:foregroundServiceType="specialUse">

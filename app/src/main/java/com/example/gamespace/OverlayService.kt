@@ -56,7 +56,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -82,10 +86,42 @@ class OverlayService : Service() {
         const val ACTION_STOP = "STOP"
         const val ACTION_RUN_SCRIPT = "com.example.gamespace.ACTION_RUN_SCRIPT"
         const val ACTION_REFRESH_CROSSHAIR = "com.example.gamespace.ACTION_REFRESH_CROSSHAIR"
+        const val ACTION_SHOW_PANEL = "com.example.gamespace.ACTION_SHOW_PANEL"
         @Volatile var isRunning: Boolean = false
+        private val _isRunningFlow = MutableStateFlow(false)
+        val isRunningFlow: StateFlow<Boolean> = _isRunningFlow.asStateFlow()
+        private val _activeGameName = MutableStateFlow<String?>(null)
+        val activeGameName: StateFlow<String?> = _activeGameName.asStateFlow()
+        @Volatile private var sharedMonitorProvider: (() -> FpsMonitor?)? = null
+
+        fun attachSharedMonitorProvider(provider: () -> FpsMonitor?) {
+            sharedMonitorProvider = provider
+        }
+
+        fun start(
+            context: Context,
+            expandPanel: Boolean = false,
+            gamePkg: String? = null,
+            gameName: String? = null
+        ): Boolean {
+            if (!Settings.canDrawOverlays(context)) return false
+            val intent = Intent(context, OverlayService::class.java).apply {
+                if (expandPanel) action = ACTION_SHOW_PANEL
+                if (!gamePkg.isNullOrBlank()) putExtra(EXTRA_GAME_PKG, gamePkg)
+                if (!gameName.isNullOrBlank()) putExtra(EXTRA_GAME_NAME, gameName)
+            }
+            ContextCompat.startForegroundService(context, intent)
+            return true
+        }
+
+        fun stop(context: Context) {
+            runCatching { context.stopService(Intent(context, OverlayService::class.java)) }
+        }
+
         const val EXTRA_SCRIPT_PATHS = "script_paths"
         const val EXTRA_SESSION_TS = "session_ts"
         const val EXTRA_GAME_PKG = "game_pkg"
+        const val EXTRA_GAME_NAME = "game_name"
         const val EXTRA_KEEP_SCREEN_ON = "keep_screen_on"
         const val EXTRA_TEXTURE_SESSION_ACTIVE = "extra_texture_session_active"
         const val EXTRA_TEXTURE_SESSION_TEXTURE_ENABLED = "extra_texture_session_texture_enabled"
@@ -189,6 +225,7 @@ class OverlayService : Service() {
 
     private var shell: OverlayShell? = null
     private var fpsMonitor: FpsMonitor? = null
+    private var ownsFpsMonitor: Boolean = false
     private var statsJob: Job? = null
     private var fpsJob: Job? = null
     private var runJob: Job? = null
@@ -232,6 +269,8 @@ class OverlayService : Service() {
         }
 
         isRunning = true
+        _isRunningFlow.value = true
+        i?.getStringExtra(EXTRA_GAME_NAME)?.takeIf { it.isNotBlank() }?.let { _activeGameName.value = it }
         if (i?.action == ACTION_REFRESH_CROSSHAIR && miniRoot != null) {
             refreshCrosshairOverlay()
             updateToggleStates()
@@ -256,6 +295,10 @@ class OverlayService : Service() {
             applyAutoProfileIfEnabled(gamePkg)
             buildCrosshair()
             startMonitoring()
+        }
+
+        if (i?.action == ACTION_SHOW_PANEL) {
+            setPanelOpen(true)
         }
 
         if (i?.action == ACTION_RUN_SCRIPT) {
@@ -1556,7 +1599,14 @@ class OverlayService : Service() {
             statusLine?.text = "Siap (${sh.modeLabel()})"
         }
 
-        val monitor = FpsMonitor(applicationContext, null, sh.shizuku).also { it.start() }
+        val shared = sharedMonitorProvider?.invoke()
+        val monitor = if (shared != null) {
+            ownsFpsMonitor = false
+            shared.also { it.start() }
+        } else {
+            ownsFpsMonitor = true
+            FpsMonitor(applicationContext, null, sh.shizuku).also { it.start() }
+        }
         fpsMonitor = monitor
         fpsJob = scope.launch {
             monitor.metrics.collect { m: FpsMetrics ->
@@ -2289,8 +2339,13 @@ class OverlayService : Service() {
         }
         runJob?.cancel()
         statsJob?.cancel()
+        isRunning = false
+        _isRunningFlow.value = false
+        _activeGameName.value = null
         fpsJob?.cancel()
-        fpsMonitor?.stop()
+        if (ownsFpsMonitor) {
+            fpsMonitor?.stop()
+        }
         fpsMonitor = null
         val sh = shell
         shell = null

@@ -116,7 +116,7 @@ fun HyperBoostUltraSection(
                     }
 
                     Text(
-                        text = "CPU Governor • GPU 4x MSAA • RAM Sweep • Touch Zero Lag",
+                        text = "Fixed Perf Mode • Anti-Blur UI • Cache Sweep • Touch Zero Lag",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
@@ -197,10 +197,10 @@ fun HyperBoostUltraSection(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                HyperFeatureRow(title = "CPU Performance Core Lock", desc = "Kunci frekuensi maksimal CPU core")
-                                HyperFeatureRow(title = "GPU Rendering 4x MSAA", desc = "Anti-aliasing halus & minim overdraw grafis")
-                                HyperFeatureRow(title = "RAM Sweep & Dalvik GC Purge", desc = "Kosongkan memori & bersihkan cache latar belakang")
-                                HyperFeatureRow(title = "Touch Polling Latency Reducer", desc = "Respons sentuhan instan tanpa jeda")
+                                HyperFeatureRow(title = "Fixed Performance Mode", desc = "Stabilkan clock CPU/GPU agar tidak gampang turun")
+                                HyperFeatureRow(title = "Disable Window Blurs", desc = "Matikan efek blur sistem yang membebani GPU")
+                                HyperFeatureRow(title = "Background & Cache Sweep", desc = "Bersihkan proses latar belakang & cache sementara (am kill-all)")
+                                HyperFeatureRow(title = "Touch Latency Reducer", desc = "Respons sentuhan & pointer speed instan tanpa jeda")
                             }
                         }
 
