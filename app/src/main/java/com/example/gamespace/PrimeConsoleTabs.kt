@@ -87,7 +87,6 @@ import com.example.ui.components.FreeFireSensiSection
 import com.example.ui.components.NetworkDnsStabilizerSection
 import com.example.ui.components.SensitivityXySection
 import com.example.ui.components.SmartSwitchDpiSection
-import com.example.ui.components.ThermalGuardSection
 import com.example.ui.components.TouchBoostSection
 import com.example.ui.screens.TextureFeatureMenuCard
 import com.example.ui.screens.NonRootFeatureMenuCard
@@ -1331,18 +1330,11 @@ fun ProToolsTabContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
-        // FREE: Sensitivitas X + Y & Thermal Guard
+        // FREE: Sensitivitas X + Y
         item(key = "gp_sensitivity_xy") {
             SensitivityXySection(
                 isShellConnected = isBridgeReady,
                 onExecuteShellCommands = onExecuteShellCommands
-            )
-        }
-        item(key = "gp_thermal_guard") {
-            ThermalGuardSection(
-                telemetry = gameTelemetry,
-                isBoostingRam = isBoostingRam,
-                onBoostRam = onBoostGameRam
             )
         }
 

@@ -262,6 +262,13 @@ fun FeatureScreen(
                                     onExecuteShellCommands = onExecuteShellCommands
                                 )
                             }
+                            item(key = "thermal_guard") {
+                                ThermalGuardSection(
+                                    telemetry = gameTelemetry,
+                                    isBoostingRam = isBoostingRam,
+                                    onBoostRam = onBoostGameRam
+                                )
+                            }
                         }
                     }
                     else -> {
