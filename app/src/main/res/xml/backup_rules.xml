@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Berlaku untuk Android 11 ke bawah. Energi dikecualikan supaya tidak bisa dipulihkan dari backup. -->
+<!-- Berlaku untuk Android 11 ke bawah. Energi dan lisensi dikecualikan supaya tidak bisa dipulihkan dari backup. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="energy_v2.xml" />
+    <exclude domain="sharedpref" path="mizzx_license.xml" />
 </full-backup-content>

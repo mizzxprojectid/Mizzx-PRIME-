@@ -1434,11 +1434,13 @@ private fun PluginWebUiSheet(
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.allowFileAccess = true
-                            settings.allowContentAccess = true
+                            // Keamanan: bridge shell terekspos ke JS, jadi halaman file:// TIDAK boleh
+                            // membaca file lain / lintas-origin. Hanya file di folder webroot hasil ekstrak yang dimuat.
+                            settings.allowContentAccess = false
                             @Suppress("DEPRECATION")
-                            settings.allowFileAccessFromFileURLs = true
+                            settings.allowFileAccessFromFileURLs = false
                             @Suppress("DEPRECATION")
-                            settings.allowUniversalAccessFromFileURLs = true
+                            settings.allowUniversalAccessFromFileURLs = false
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
 
                             val bridge = MizzxWebUiBridge(
@@ -1454,6 +1456,38 @@ private fun PluginWebUiSheet(
                             addJavascriptInterface(bridge, "AxBridge")
 
                             webViewClient = object : android.webkit.WebViewClient() {
+                                private val allowedRoot: String? = runCatching {
+                                    session.indexFile.parentFile!!.canonicalPath
+                                }.getOrNull()
+
+                                private fun isAllowedUrl(uri: android.net.Uri): Boolean {
+                                    if (uri.scheme != "file") return false
+                                    val root = allowedRoot ?: return false
+                                    val path = uri.path ?: return false
+                                    val canonical = runCatching { java.io.File(path).canonicalPath }.getOrNull()
+                                        ?: return false
+                                    return canonical == root || canonical.startsWith("$root/")
+                                }
+
+                                override fun shouldOverrideUrlLoading(
+                                    view: android.webkit.WebView?,
+                                    request: android.webkit.WebResourceRequest?
+                                ): Boolean = request?.url?.let { !isAllowedUrl(it) } ?: true
+
+                                override fun shouldInterceptRequest(
+                                    view: android.webkit.WebView?,
+                                    request: android.webkit.WebResourceRequest?
+                                ): android.webkit.WebResourceResponse? {
+                                    val uri = request?.url ?: return null
+                                    // Blokir file:// di luar folder webroot; http(s) (API/CDN plugin) tetap jalan.
+                                    return if (uri.scheme == "file" && !isAllowedUrl(uri)) {
+                                        android.webkit.WebResourceResponse(
+                                            "text/plain", "utf-8", 403, "Forbidden",
+                                            emptyMap(), java.io.ByteArrayInputStream(ByteArray(0))
+                                        )
+                                    } else null
+                                }
+
                                 override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
                                     super.onPageFinished(view, url)
                                     view?.evaluateJavascript(
